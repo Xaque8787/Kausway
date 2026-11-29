@@ -228,6 +228,8 @@ fn text_response(status: StatusCode, message: String) -> Response<ProxyBody> {
 pub(super) struct Proxy {
     pub connection: ProxyConnection,
     pub state: Arc<ProxyState>,
+    pub requested_listen: SocketAddr,
+    pub protect_url: bool,
     task: JoinHandle<()>,
 }
 impl Proxy {
@@ -285,6 +287,8 @@ impl Proxy {
         Ok(Self {
             connection,
             state,
+            requested_listen: listen,
+            protect_url,
             task,
         })
     }

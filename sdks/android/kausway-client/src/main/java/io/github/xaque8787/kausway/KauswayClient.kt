@@ -24,6 +24,11 @@ data class KauswayConfig(
 )
 
 data class ProxyConnection(val proxyUrl: String)
+/** Loopback-only proxy settings. Port 0 selects an available port.
+ * Disabling protection intentionally lets other local applications use this paired connection.
+ * Stop a running proxy before changing either option.
+ */
+data class ProxyOptions(val port: Int = 0, val protectUrl: Boolean = true)
 enum class ConnectionState { IDLE, CONNECTED, DISCONNECTED, CLOSED, UNKNOWN }
 enum class AuthorizationStatus { AUTHORIZED, DENIED, REVOKED, UNKNOWN }
 enum class TransportPath { DIRECT, RELAY, UNKNOWN }
@@ -103,6 +108,12 @@ class KauswayClient private constructor(@Volatile private var handle: Long) {
         Unit
     }
     suspend fun startProxy(): ProxyConnection = ProxyConnection(call("startProxy").getString("proxy_url"))
+    /** Explicit options for companions; startProxy() keeps its original protected defaults. */
+    suspend fun startProxy(options: ProxyOptions): ProxyConnection {
+        if (options.port !in 0..65535) throw KauswayException(KauswayErrorCode.CONFIGURATION, "Proxy port must be 0..65535")
+        val args = JSONObject().put("port", options.port).put("protectUrl", options.protectUrl)
+        return ProxyConnection(call("startProxy", args.toString()).getString("proxy_url"))
+    }
     suspend fun stopProxy() { call("stopProxy") }
     /** Retains device identity. Does not revoke the device on the host. */
     suspend fun forgetPairing() { cancelPairing(); call("forgetPairing") }

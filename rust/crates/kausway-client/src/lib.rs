@@ -327,6 +327,11 @@ impl Client {
             return Err(Error::Closed);
         }
         if let Some(proxy) = &inner.proxy {
+            if proxy.requested_listen != listen || proxy.protect_url != protect_url {
+                return Err(Error::Configuration(
+                    "stop the running proxy before changing its port or URL protection".into(),
+                ));
+            }
             return Ok(proxy.connection.clone());
         }
         let proxy = proxy::Proxy::start(

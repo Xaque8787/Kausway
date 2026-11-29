@@ -324,6 +324,59 @@ fn body(response: &[u8]) -> &[u8] {
     let start = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     &response[start..]
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn companion_port_and_protection_are_explicit_and_cannot_change_while_running() {
+    let harness = start_host().await;
+    let dir = TempDir::new();
+    let client = engine(&dir).await;
+    client
+        .pair(&InviteLink::new(harness.host_addr.clone(), TOKEN.into()).encode())
+        .await
+        .unwrap();
+    let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listen = reserved.local_addr().unwrap();
+    assert!(client.start_proxy(listen, false).await.is_err());
+    drop(reserved);
+    let plain = client.start_proxy(listen, false).await.unwrap();
+    assert_eq!(plain.proxy_url, format!("http://{listen}/"));
+    assert_eq!(
+        plain.proxy_url,
+        client.start_proxy(listen, false).await.unwrap().proxy_url
+    );
+    assert!(matches!(
+        client.start_proxy(listen, true).await,
+        Err(Error::Configuration(_))
+    ));
+    assert!(matches!(
+        client
+            .start_proxy("127.0.0.1:0".parse().unwrap(), false)
+            .await,
+        Err(Error::Configuration(_))
+    ));
+    let response = request(&plain.proxy_url, "file", "Range: bytes=10-19\r\n").await;
+    assert!(response.starts_with(b"HTTP/1.1 206"));
+    assert_eq!(body(&response), &file_bytes()[10..20]);
+    client.stop_proxy().await.unwrap();
+    let protected = client.start_proxy(listen, true).await.unwrap();
+    assert_ne!(protected.proxy_url, plain.proxy_url);
+    assert!(
+        request(&plain.proxy_url, "file", "")
+            .await
+            .starts_with(b"HTTP/1.1 403")
+    );
+    assert!(matches!(
+        client.start_proxy(listen, false).await,
+        Err(Error::Configuration(_))
+    ));
+    assert!(
+        request(&protected.proxy_url, "file", "")
+            .await
+            .starts_with(b"HTTP/1.1 200")
+    );
+    client.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn protected_proxy_lifecycle_range_concurrency_and_identity() {
     let harness = start_host().await;

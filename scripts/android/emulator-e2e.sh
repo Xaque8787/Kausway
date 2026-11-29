@@ -2,9 +2,11 @@
 # Run with an already-booted Android emulator. No external relay or media server required.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+mode=${1:-all}
+case "$mode" in all|companion|companion-tv) ;; *) echo "Expected all, companion or companion-tv" >&2; exit 2 ;; esac
 work=$(mktemp -d)
 pids=()
-diagnostics="$root/dist/android-emulator-diagnostics"
+diagnostics="$root/dist/android-emulator-diagnostics/$mode"
 mkdir -p "$diagnostics"
 cleanup() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
@@ -88,7 +90,12 @@ print(','.join(f'{host}:{port}' for host in hosts[:8]))
 PYPROBE
 )
 # Translate address hints in the invitation; do not race the host's address-file writer.
-invite=$("$bin" invite --data-dir "$work/host" --label 'Android SDK integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
 cd "$root/sdks/android"
-./gradlew :kausway-client:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite" \
-  "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=$probe_routes"
+if [ "$mode" = all ]; then
+  invite=$("$bin" invite --data-dir "$work/host" --label 'Android SDK integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
+  ./gradlew :kausway-client:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite" \
+    "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=$probe_routes"
+fi
+# A separate invitation: the SDK test has already consumed its single-use token.
+invite=$("$bin" invite --data-dir "$work/host" --label 'Android companion integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
+./gradlew :companion:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite"

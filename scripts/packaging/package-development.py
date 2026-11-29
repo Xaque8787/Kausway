@@ -37,6 +37,7 @@ BINARIES = {'linux': SUITE, 'android': ['kausway-host']}
 EXECUTABLES = SUITE + CLIENT
 ROOT_PACKAGES = {'linux': ['kausway-host', 'kausway-manager', 'kausway-admin'], 'android': ['kausway-host']}
 DOCS = ['docs/architecture/configuration-and-storage.md', 'docs/android/storage.md', 'docs/android/README.md',
+        'apps/android-client/README.md',
         'docs/history/android-implementation-plan.md', 'docs/history/android-validation.md',
         'docs/getting-started/suite.md', 'docs/getting-started/host.md',
         'docs/getting-started/local-testing.md', 'docs/integrations/jellyfin.md',

@@ -1,0 +1,13 @@
+<resources>
+    <item name="invitation" type="id" />
+    <item name="port" type="id" />
+    <item name="relay" type="id" />
+    <item name="connect" type="id" />
+    <item name="stop" type="id" />
+    <item name="cancel_pairing" type="id" />
+    <item name="forget" type="id" />
+    <item name="proxy_address" type="id" />
+    <item name="connection_status" type="id" />
+    <item name="copy_address" type="id" />
+    <item name="open_browser" type="id" />
+</resources>

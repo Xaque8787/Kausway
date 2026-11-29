@@ -7,7 +7,7 @@ permissions:
 jobs:
   aar:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Release version
@@ -36,7 +36,7 @@ jobs:
             rust/target
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: sdk-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'sdks/android/**/*.gradle.kts', 'examples/android-basic/*.gradle.kts', 'sdks/android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: sdk-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'sdks/android/**/*.gradle.kts', 'apps/android-client/*.gradle.kts', 'examples/android-basic/*.gradle.kts', 'sdks/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: sdk-${{ runner.os }}-
       - name: Emulator network fixture tests
         run: python3 -m unittest discover -s scripts/android -p 'test_*.py'
@@ -52,7 +52,26 @@ jobs:
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/android/build-aar.sh
       - name: Independent AAR consumer compiles
         working-directory: sdks/android
-        run: ./gradlew :sample:assembleDebug :kausway-client:assembleDebugAndroidTest
+        run: ./gradlew :sample:assembleDebug :kausway-client:assembleDebugAndroidTest :companion:assembleDebug :companion:assembleDebugAndroidTest :companion:lintDebug
+      - name: Stage companion development APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/companion-development"
+          cp apps/android-client/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/companion-development/kausway-companion-$VERSION-development.apk"
+          cd "$RUNNER_TEMP/companion-development"
+          sha256sum *.apk > SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          cp apps/android-client/README.md "$RUNNER_TEMP/companion-development/README.md"
+          cp "dist/kausway-client-android-$VERSION-notices.tar.gz" "$RUNNER_TEMP/companion-development/"
+          python3 scripts/ci/artifact-manifest.py --directory "$RUNNER_TEMP/companion-development" \
+            --kind android-companion --target android-arm64-armv7-x86_64 --commit "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-companion-development-${{ steps.version.outputs.version }}-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/companion-development/*
+          retention-days: 14
+          if-no-files-found: error
       - name: Stage SDK development artifact and provenance
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -84,6 +103,22 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: bash scripts/android/emulator-e2e.sh
+      - name: Preserve phone companion test results
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/android-phone-results"
+          if [ -d apps/android-client/build/reports/androidTests ]; then cp -R apps/android-client/build/reports/androidTests "$RUNNER_TEMP/android-phone-results/"; fi
+          if [ -d apps/android-client/build/outputs/androidTest-results ]; then cp -R apps/android-client/build/outputs/androidTest-results "$RUNNER_TEMP/android-phone-results/"; fi
+      - name: Android TV companion and background consumer test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: android-tv
+          arch: x86_64
+          profile: tv_1080p
+          avd-name: companion-tv
+          disable-animations: true
+          script: bash scripts/android/emulator-e2e.sh companion-tv
       # Candidate payload is uploaded only after the emulator test succeeds.
       - name: Stage validated SDK candidate
         env:
@@ -110,3 +145,7 @@ jobs:
             sdks/android/kausway-client/build/reports/androidTests/
             sdks/android/kausway-client/build/outputs/androidTest-results/
             dist/android-emulator-diagnostics/
+            apps/android-client/build/reports/androidTests/
+            apps/android-client/build/outputs/androidTest-results/
+            apps/android-client/build/reports/lint-results-debug.*
+            ${{ runner.temp }}/android-phone-results/

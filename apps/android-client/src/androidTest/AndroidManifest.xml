@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:usesCleartextTraffic="true">
+        <!-- Test-only second application/UID: never included in the companion APK. -->
+        <activity android:name="io.github.xaque8787.kausway.companion.ConsumerActivity" android:exported="true" />
+    </application>
+</manifest>

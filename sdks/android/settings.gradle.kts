@@ -3,3 +3,5 @@ dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_P
 rootProject.name = "kausway-client-android"
 include(":kausway-client", ":sample")
 project(":sample").projectDir = file("../../examples/android-basic")
+include(":companion")
+project(":companion").projectDir = file("../../apps/android-client")

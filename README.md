@@ -149,6 +149,7 @@ own username/password.
 - [Android/Termux walkthrough](docs/android/storage.md#termux-client-test): select the phone's binary and keep its data in private storage.
 - [End-to-end CLI walkthrough](docs/getting-started/local-testing.md): test with a simple HTTP server, fetch files and use the proxy.
 - [Android SDK integration](docs/android/README.md): embed the client engine directly in an app instead of running the CLI.
+- [Android companion development app](apps/android-client/README.md): phone/TV UI and a service-owned local proxy for other applications; currently available as CI development artifacts.
 
 ## More documentation
 

@@ -17,6 +17,7 @@ vitest.config.cts.timestamp-*.mjs
 sdks/android/.gradle/
 sdks/android/**/build/
 examples/android-basic/build/
+apps/android-client/build/
 sdks/android/local.properties
 sdks/android/kausway-client/src/main/jniLibs/
 rust/target/

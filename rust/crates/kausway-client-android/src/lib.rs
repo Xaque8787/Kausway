@@ -33,6 +33,34 @@ fn failure(e: Error) -> Value {
     };
     json!({"ok":false,"code":e.code(),"message":e.to_string(),"serverCode":server_code})
 }
+
+/// Empty arguments are the original JNI contract. New callers opt in explicitly.
+fn proxy_options(argument: &str) -> Result<(std::net::SocketAddr, bool), Error> {
+    fn protected() -> bool {
+        true
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Options {
+        #[serde(default)]
+        port: u16,
+        #[serde(default = "protected", rename = "protectUrl")]
+        protect_url: bool,
+    }
+    let options = if argument.is_empty() {
+        Options {
+            port: 0,
+            protect_url: true,
+        }
+    } else {
+        serde_json::from_str(argument).map_err(|_| {
+            Error::Configuration(
+                "invalid proxy options; port must be 0..65535 and protectUrl boolean".into(),
+            )
+        })?
+    };
+    Ok((([127, 0, 0, 1], options.port).into(), options.protect_url))
+}
 fn invoke(handle: i64, operation: &str, argument: &str) -> Result<Value, Error> {
     if operation == "initialize" {
         let config: Value = serde_json::from_str(argument)
@@ -124,13 +152,13 @@ fn invoke(handle: i64, operation: &str, argument: &str) -> Result<Value, Error> 
                 native.client.pair(argument).await?;
                 Ok(json!({}))
             }
-            "startProxy" => Ok(serde_json::to_value(
-                native
-                    .client
-                    .start_proxy("127.0.0.1:0".parse().expect("constant loopback"), true)
-                    .await?,
-            )
-            .expect("serializable connection")),
+            "startProxy" => {
+                let (listen, protect_url) = proxy_options(argument)?;
+                Ok(
+                    serde_json::to_value(native.client.start_proxy(listen, protect_url).await?)
+                        .expect("serializable connection"),
+                )
+            }
             "status" => Ok(
                 serde_json::to_value(native.client.status().await).expect("serializable status")
             ),
@@ -192,6 +220,29 @@ pub extern "system" fn Java_io_github_xaque8787_kausway_NativeBridge_invoke(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn proxy_options_preserve_legacy_contract_and_validate_untrusted_input() {
+        assert_eq!(
+            proxy_options("").unwrap(),
+            ("127.0.0.1:0".parse().unwrap(), true)
+        );
+        assert_eq!(proxy_options("{}").unwrap(), proxy_options("").unwrap());
+        assert_eq!(
+            proxy_options(r#"{"port":8097,"protectUrl":false}"#).unwrap(),
+            ("127.0.0.1:8097".parse().unwrap(), false)
+        );
+        for input in [
+            r#"{"port":-1}"#,
+            r#"{"port":65536}"#,
+            r#"{"port":1.5}"#,
+            r#"{"protectUrl":"false"}"#,
+            r#"{"listen":"0.0.0.0"}"#,
+            "null",
+            "bad",
+        ] {
+            assert!(matches!(proxy_options(input), Err(Error::Configuration(_))));
+        }
+    }
     #[test]
     fn native_registry_owns_runtime_and_releases_storage_lock() {
         let dir = std::env::temp_dir().join(format!("kausway-jni-{}", std::process::id()));

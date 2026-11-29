@@ -93,6 +93,12 @@ class ClientLifecycleTest {
             stage("pair invitation") { client.pair(requireNotNull(invite)) }
             val connection = stage("start proxy after pairing") { client.startProxy() }
             assertEquals(connection, stage("reuse running proxy") { client.startProxy() })
+            val root = URL(connection.proxyUrl).let { "http://${it.host}:${it.port}/" }
+            val forbidden = URL(root + "movie.bin").openConnection() as HttpURLConnection
+            forbidden.connectTimeout = 15000; forbidden.readTimeout = 15000
+            try { assertEquals(403, forbidden.responseCode) } finally { forbidden.disconnect() }
+            try { client.startProxy(ProxyOptions(protectUrl = false)); fail("Expected proxy options conflict") }
+            catch (e: KauswayException) { assertEquals(KauswayErrorCode.CONFIGURATION, e.code) }
             val http = URL(connection.proxyUrl + "movie.bin").openConnection() as HttpURLConnection
             http.setRequestProperty("Range", "bytes=10-19")
             http.connectTimeout = 15000; http.readTimeout = 15000
@@ -104,6 +110,21 @@ class ClientLifecycleTest {
             client.notifyNetworkChange()
             client.stopProxy()
             assertNotEquals(connection.proxyUrl, stage("restart proxy after stop") { client.startProxy() }.proxyUrl)
+            client.stopProxy()
+            val port = java.net.ServerSocket(0).use { it.localPort }
+            val options = ProxyOptions(port = port, protectUrl = false)
+            val plain = stage("companion root proxy") { client.startProxy(options) }
+            assertEquals("http://127.0.0.1:$port/", plain.proxyUrl)
+            assertEquals(plain, client.startProxy(options))
+            val range = URL(plain.proxyUrl + "movie.bin").openConnection() as HttpURLConnection
+            range.setRequestProperty("Range", "bytes=10-19")
+            range.connectTimeout = 15000; range.readTimeout = 15000
+            try {
+                assertEquals(206, range.responseCode)
+                assertEquals(10, range.inputStream.use { it.readBytes().size })
+            } finally { range.disconnect() }
+            try { client.startProxy(); fail("Expected legacy call to reject root proxy") }
+            catch (e: KauswayException) { assertEquals(KauswayErrorCode.CONFIGURATION, e.code) }
             client.forgetPairing()
         } finally { client.shutdown(); storage.deleteRecursively() }
     }

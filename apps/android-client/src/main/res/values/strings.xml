@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Kausway Client</string>
+    <string name="invitation_hint">Invitation URL or K1 short code</string>
+    <string name="port_hint">Local port (1–65535)</string>
+    <string name="relay_hint">Relay URL (optional; “none” for direct only)</string>
+    <string name="connect">Connect</string>
+    <string name="stop">Stop connection</string>
+    <string name="forget">Forget pairing</string>
+    <string name="cancel">Cancel pairing</string>
+    <string name="copy">Copy local address</string>
+    <string name="browser">Open in browser</string>
+    <string name="status_title">Your local server</string>
+    <string name="usage">Enter the local address in a browser or media app on this same device. The connection stays active when you leave this screen. Use Stop to end it.</string>
+    <string name="local_access">Other applications on this device can use this local connection. Your remote application may still require its own login.</string>
+    <string name="paired">Pairing saved. Leave the invitation blank to reconnect.</string>
+    <string name="unpaired">Create an invitation on your host, then enter its URL or published short code here.</string>
+    <string name="forgot_confirm">Remove this device’s saved host? This stops its connection. It does not revoke the device on the host.</string>
+    <string name="notifications">Connection notifications</string>
+    <string name="notification_description">Shows when your local Kausway connection is active and lets you stop it.</string>
+    <string name="starting">Starting connection…</string>
+    <string name="stopping">Stopping connection…</string>
+    <string name="stopped">Stopped</string>
+    <string name="copied">Local address copied</string>
+    <string name="no_browser">No browser is available. Enter the address in your other application.</string>
+    <string name="invalid_port">Choose a port between 1 and 65535.</string>
+    <string name="pairing_required">Enter an invitation URL or short code first.</string>
+    <string name="notification_denied">Notifications are disabled. Return here to check or stop the connection.</string>
+    <string name="forget_title">Forget this host?</string>
+    <string name="confirm_forget">Forget</string>
+</resources>

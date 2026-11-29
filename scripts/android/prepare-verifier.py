@@ -15,7 +15,7 @@ with zipfile.ZipFile(io.BytesIO(data)) as aar:
     jar.write_bytes(aar.read('classes.jar'))
     # Optional app opt-in template. Do not silently replace the consumer's network rules.
     config = aar.read('res/xml/network_security_config.xml').decode()
-    config = config.replace('</network-security-config>', '<domain-config cleartextTrafficPermitted="true"><domain>127.0.0.1</domain></domain-config>\n</network-security-config>')
+    config = config.replace('</network-security-config>', '<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain></domain-config>\n</network-security-config>')
     resource = module / 'src/main/res/xml/kausway_network_security_config.xml'
     resource.parent.mkdir(parents=True, exist_ok=True)
     resource.write_text(config)

@@ -83,6 +83,34 @@ reliably tell those apart without a future host protocol change.
 
 ## HTTP clients and playback
 
+### Explicit companion proxy options (development)
+
+The no-argument `startProxy()` method and its JVM signature retain their existing
+behavior: automatic loopback port and protected URL. Rebuilt embedded clients can
+continue using their existing protected-path interceptors.
+
+Development AARs also expose an additive overload:
+
+```kotlin
+val connection = client.startProxy(ProxyOptions(port = 8097, protectUrl = false))
+// http://127.0.0.1:8097/ — for another local application or browser.
+```
+
+Port 0 selects an available port; accepted values are 0–65535. URL protection
+defaults to true independently of the port. The bind address remains loopback.
+Disabling protection intentionally lets other local applications borrow the paired
+connection. A selected port in use fails instead of silently changing ports.
+Identical running options reuse the proxy; different port/protection settings,
+including a legacy call against an unprotected proxy, fail with CONFIGURATION.
+Stop the proxy before changing settings. ProxyConnection and KauswayConfig keep
+their existing constructors. Published 0.6.0 AARs predate this overload.
+
+The [companion development app](../../apps/android-client/README.md) owns the SDK
+in a foreground service and uses this explicit root-URL behavior. The SDK itself
+continues to create no service or notification.
+
+### Embedded HTTP clients
+
 Keep the entire returned base URL. It resembles
 `http://127.0.0.1:<ephemeral-port>/<random-capability>/`.
 
