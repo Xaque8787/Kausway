@@ -111,6 +111,11 @@ jobs:
           if [ -d sdks/android/kausway-client/build/outputs/androidTest-results ]; then cp -R sdks/android/kausway-client/build/outputs/androidTest-results "$RUNNER_TEMP/android-phone-results/sdk/"; fi
           if [ -d apps/android-client/build/reports/androidTests ]; then cp -R apps/android-client/build/reports/androidTests "$RUNNER_TEMP/android-phone-results/companion/"; fi
           if [ -d apps/android-client/build/outputs/androidTest-results ]; then cp -R apps/android-client/build/outputs/androidTest-results "$RUNNER_TEMP/android-phone-results/companion/"; fi
+      - name: Finish phone emulator shutdown before TV
+        run: |
+          adb kill-server
+          adb start-server
+          python3 scripts/android/wait-emulator-exit.py --port 5554 --timeout 60
       - name: Android TV companion and background consumer test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -119,6 +124,7 @@ jobs:
           arch: x86_64
           profile: tv_1080p
           avd-name: companion-tv
+          emulator-port: 5556
           disable-animations: true
           script: bash scripts/android/emulator-e2e.sh companion-tv
       # Candidate payload is uploaded only after the emulator test succeeds.

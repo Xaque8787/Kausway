@@ -64,6 +64,8 @@ activity exists only in the instrumentation APK, not the companion download.
 The required workflow runs phone API 35 and Android TV API 36 x86-64 emulators
 against the same APK; TV reuses the built AAR/native libraries. Both run the SDK's
 1200-byte UDP reachability, pairing and proxy checks before the companion tests.
+CI waits for the phone emulator to exit and uses a separate TV emulator port so
+the TV boot check cannot mistake the old phone's ADB transport for the TV device.
 The companion reports whether initialization, pairing or proxy startup failed;
 network metadata is retained under `dist/android-emulator-diagnostics/<mode>/`
 in the test-results artifact. Before claiming
