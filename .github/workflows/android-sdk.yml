@@ -103,12 +103,14 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: bash scripts/android/emulator-e2e.sh
-      - name: Preserve phone companion test results
+      - name: Preserve phone test results
         if: always()
         run: |
-          mkdir -p "$RUNNER_TEMP/android-phone-results"
-          if [ -d apps/android-client/build/reports/androidTests ]; then cp -R apps/android-client/build/reports/androidTests "$RUNNER_TEMP/android-phone-results/"; fi
-          if [ -d apps/android-client/build/outputs/androidTest-results ]; then cp -R apps/android-client/build/outputs/androidTest-results "$RUNNER_TEMP/android-phone-results/"; fi
+          mkdir -p "$RUNNER_TEMP/android-phone-results/sdk" "$RUNNER_TEMP/android-phone-results/companion"
+          if [ -d sdks/android/kausway-client/build/reports/androidTests ]; then cp -R sdks/android/kausway-client/build/reports/androidTests "$RUNNER_TEMP/android-phone-results/sdk/"; fi
+          if [ -d sdks/android/kausway-client/build/outputs/androidTest-results ]; then cp -R sdks/android/kausway-client/build/outputs/androidTest-results "$RUNNER_TEMP/android-phone-results/sdk/"; fi
+          if [ -d apps/android-client/build/reports/androidTests ]; then cp -R apps/android-client/build/reports/androidTests "$RUNNER_TEMP/android-phone-results/companion/"; fi
+          if [ -d apps/android-client/build/outputs/androidTest-results ]; then cp -R apps/android-client/build/outputs/androidTest-results "$RUNNER_TEMP/android-phone-results/companion/"; fi
       - name: Android TV companion and background consumer test
         uses: reactivecircus/android-emulator-runner@v2
         with:

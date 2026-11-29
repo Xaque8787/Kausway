@@ -91,7 +91,9 @@ PYPROBE
 )
 # Translate address hints in the invitation; do not race the host's address-file writer.
 cd "$root/sdks/android"
-if [ "$mode" = all ]; then
+# Phone and TV both verify app-side UDP reachability and the native SDK before
+# testing the companion service. "companion" remains an isolated local rerun.
+if [ "$mode" != companion ]; then
   invite=$("$bin" invite --data-dir "$work/host" --label 'Android SDK integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
   ./gradlew :kausway-client:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite" \
     "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=$probe_routes"

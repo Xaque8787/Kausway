@@ -129,10 +129,12 @@ class ClientService : Service() {
     private fun connect(invitation: String, port: Int) {
         mutableState.value = ClientState(Phase.STARTING, paired(), getString(R.string.starting))
         operation = scope.launch {
+            var stage = "Client initialization"
             try {
                 require(port in 1..65535) { "invalid port" }
                 val sdk = initialize()
                 if (invitation.isNotBlank()) {
+                    stage = "Host pairing"
                     mutableState.value = ClientState(Phase.PAIRING, paired(), "Pairing…")
                     monitor = scope.launch {
                         while (isActive) {
@@ -154,6 +156,7 @@ class ClientService : Service() {
                     throw KauswayException(KauswayErrorCode.NOT_PAIRED, "No saved pairing")
                 }
                 ensureActive()
+                stage = "Local proxy startup"
                 val connection = sdk.startProxy(ProxyOptions(port = port, protectUrl = false))
                 ensureActive()
                 mutableState.value = ClientState(Phase.RUNNING, true, "Local proxy running", connection.proxyUrl)
@@ -176,7 +179,7 @@ class ClientService : Service() {
             } catch (error: Exception) {
                 monitor?.cancelAndJoin()
                 closeClient()
-                mutableState.value = ClientState(Phase.ERROR, paired(), describe(error))
+                mutableState.value = ClientState(Phase.ERROR, paired(), "$stage failed: ${describe(error)}")
                 finishForeground()
             }
         }

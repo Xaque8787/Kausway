@@ -62,7 +62,11 @@ It also checks Stop and reconnect with the same identity. The second consumer
 activity exists only in the instrumentation APK, not the companion download.
 
 The required workflow runs phone API 35 and Android TV API 36 x86-64 emulators
-against the same APK; TV reuses the built AAR/native libraries. Before claiming
+against the same APK; TV reuses the built AAR/native libraries. Both run the SDK's
+1200-byte UDP reachability, pairing and proxy checks before the companion tests.
+The companion reports whether initialization, pairing or proxy startup failed;
+network metadata is retained under `dist/android-emulator-diagnostics/<mode>/`
+in the test-results artifact. Before claiming
 device support is fully accepted, test real stock applications, notification
 denial, device power management, network transitions and long playback.
 Durable release signing, upgrade tests and final Client release publication follow
