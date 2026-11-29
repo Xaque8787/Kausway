@@ -107,11 +107,19 @@ class CompanionTest {
                 assertTrue("Pairing must be retained", binder!!.state.value.paired)
                 try { Socket("127.0.0.1", port).close(); fail("Stopped listener is still reachable") }
                 catch (_: java.io.IOException) { }
-                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                assertTrue(device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15000))
-                val reconnect = Intent(context, ClientService::class.java).setAction(ClientService.CONNECT).putExtra(ClientService.PORT, port)
-                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(reconnect) else context.startService(reconnect)
+                // ActivityScenario.resume only dismisses its own test activities. After Home,
+                // relaunch the existing task as a user would before interacting with its UI.
+                // NEW_TASK | RESET_TASK_IF_NEEDED preserves this activity and its saved pairing.
+                device.executeShellCommand("am start -W -a android.intent.action.MAIN " +
+                    "-c android.intent.category.LAUNCHER -f 0x10200000 " +
+                    "-n ${context.packageName}/${MainActivity::class.java.name}")
+                assertTrue("Companion did not return to the foreground",
+                    device.wait(Until.hasObject(By.res(context.packageName, "connect")), 15000))
+                scenario.onActivity {
+                    assertTrue("Reconnect must use saved pairing", it.findViewById<EditText>(R.id.invitation).text.isBlank())
+                    assertEquals(port.toString(), it.findViewById<EditText>(R.id.port).text.toString())
+                    it.findViewById<Button>(R.id.connect).performClick()
+                }
                 awaitCondition("Saved pairing did not reconnect") { binder?.state?.value?.phase == Phase.RUNNING }
                 assertArrayEquals(identity, File(context.noBackupFilesDir, "kausway-client/client.key").readBytes())
             }
