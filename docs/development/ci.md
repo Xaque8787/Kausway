@@ -15,7 +15,7 @@ never qualifies a commit for publication.
 
 `scripts/ci/validation-policy.json` explicitly lists:
 
-- Rust formatting, lint, tests and suite integration.
+- Rust formatting, lint, tests, suite integration and generated Python client-binding integration.
 - Minimum supported Rust compiler check.
 - Jellyfin plugin build/tests and development packaging.
 - Combined Jellyfin image build/smoke test.
@@ -64,6 +64,7 @@ development version and target; manifests include each binary's actual track ver
 | Artifact prefix | Contents |
 | --- | --- |
 | `development-kausway-...-<target>-run...-attempt...` | Suite/component `.tar.gz` archives, notices, manifests and checksums |
+| `client-ffi-python-x86_64-linux-gnu-...` | Generated Python module, matching native library, example, checksums and provenance; uploaded after real-host binding tests |
 | `android-sdk-development-...` | AAR/POM, native libraries, sample APK and provenance; uploaded before emulator testing |
 | `android-companion-development-...` | Phone/TV companion debug APK, checksums, notices and provenance; uploaded before emulator testing |
 | `kausway-android-sdk-...` | SDK files, unsigned release companion APK and usage guide, uploaded only after phone/TV emulator success |
@@ -81,6 +82,10 @@ Binary `BUILD-INFO.json` includes `ci`; SDK/plugin/image payloads include a
 `BUILD-INFO.<kind>.json` with CI identity, versions, target, dirty-source flag and
 per-file hashes. Actions archive digests and the payload's checksums serve different
 layers. Use the payload checksum files after extracting the downloaded Actions ZIP.
+
+For the Linux Python binding artifact, see the
+[client bindings guide](client-bindings.md). It is a development library for
+foreign-language validation, not an Apple SDK or a published Python package.
 
 ## Test an image locally
 

@@ -80,7 +80,7 @@ def check_binary(path, target):
         raise ValueError(f'{path.name}: expected an Android executable interpreter')
 
 
-def notices(metadata, platform, destination, roots=None):
+def notices(metadata, platform, destination, roots=None, additional_fallbacks=None):
     packages = {p['id']: p for p in metadata['packages']}
     nodes = {n['id']: n for n in metadata['resolve']['nodes']}
     roots = ROOT_PACKAGES[platform] if roots is None else roots
@@ -123,13 +123,19 @@ def notices(metadata, platform, destination, roots=None):
             recorded.append(relative.as_posix())
         fallback = None
         if not recorded:
+            additional = (additional_fallbacks or {}).get(package['license'])
             # These crates publish no notice file but expressly allow Apache-2.0.
-            if package['license'] not in ['MIT OR Apache-2.0', 'Apache-2.0 OR MIT', 'Apache-2.0']:
+            if package['license'] in ['MIT OR Apache-2.0', 'Apache-2.0 OR MIT', 'Apache-2.0']:
+                selected, license_file = 'Apache-2.0', ROOT / 'LICENSE-APACHE'
+            elif additional is not None:
+                selected, license_file = package['license'], Path(additional)
+            else:
                 raise ValueError(f"No bundled notice or supported license fallback: {package['name']}")
             folder.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / 'LICENSE-APACHE', folder / 'LICENSE-APACHE')
-            recorded = ['LICENSE-APACHE']
-            fallback = 'Apache-2.0 selected from declared license; crate archive supplied no license file'
+            filename = 'LICENSE-APACHE' if selected == 'Apache-2.0' else f'LICENSE-{selected}'
+            shutil.copyfile(license_file, folder / filename)
+            recorded = [filename]
+            fallback = f'{selected} selected from declared license; crate archive supplied no license file'
         record = {key: package.get(key) for key in ['name', 'version', 'license', 'authors', 'repository']}
         record.update({'notice_files': recorded, 'fallback': fallback})
         (folder / 'PACKAGE.json').write_text(json.dumps(record, indent=2) + '\n')
@@ -139,11 +145,11 @@ def notices(metadata, platform, destination, roots=None):
     lines = ['# Third-party dependency notices', '',
              'Cargo dependency inventory for the selected target; includes build-time dependencies',
              'conservatively and excludes dev-only dependencies. Upstream notice files are bundled.',
-             'For packages with no supplied license file, Apache-2.0 is selected only when explicitly',
+             'For packages with no supplied license file, a fallback is selected only when explicitly',
              'allowed by their declared license expression; those entries are marked below.', '',
              '| Package | Version | Declared license | Notice selection |', '| --- | --- | --- | --- |']
     for p in inventory:
-        lines.append(f"| {p['name']} | {p['version']} | {p['license']} | {'Apache-2.0 fallback' if p['fallback'] else 'Upstream files'} |")
+        lines.append(f"| {p['name']} | {p['version']} | {p['license']} | {p['fallback'] or 'Upstream files'} |")
     (destination / 'THIRD-PARTY-NOTICES.md').write_text('\n'.join(lines) + '\n')
 
 

@@ -1,0 +1,29 @@
+[package]
+name = "kausway-client-ffi"
+description = "UniFFI bindings for the existing Kausway client engine"
+version = "0.7.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "kausway_client_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+# Binding generation is a host build tool, not part of the client library.
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "kausway-uniffi-bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+kausway-client.workspace = true
+kausway-transport.workspace = true
+kausway-rendezvous.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding", "tokio"] }

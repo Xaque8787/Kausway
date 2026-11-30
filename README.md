@@ -174,3 +174,5 @@ own username/password.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for source builds, tests and contribution
 steps. [Developer documentation](docs/development/ci.md) covers development
 artifacts, packaging, version synchronization and manual release publication.
+The [client UniFFI development guide](docs/development/client-bindings.md) covers
+the initial foreign-language bindings and their validation artifacts.

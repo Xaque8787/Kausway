@@ -20,7 +20,7 @@ All proposed edits are validated before any files are written.
 | Track | Members |
 | --- | --- |
 | Suite | Manager, host, admin, suite archives, Jellyfin plugin |
-| Client | Shared client engine, CLI client, Android JNI adapter, SDK and companion APK |
+| Client | Shared client engine, CLI client, Android JNI/SDK and companion APK, client UniFFI crate |
 | Container | Image packaging; explicitly selects a suite release |
 
 Read the current source versions and selected suite dependency from `releases.toml`.

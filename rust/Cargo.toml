@@ -8,6 +8,7 @@ members = [
     "crates/kausway-host",
     "crates/kausway-client",
     "crates/kausway-client-android",
+    "crates/kausway-client-ffi",
     "crates/kausway-rendezvous",
 ]
 

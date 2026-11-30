@@ -11,6 +11,7 @@ kausway-transport = "suite"
 kausway-rendezvous = "suite"
 kausway-client = "client"
 kausway-client-android = "client"
+kausway-client-ffi = "client"
 
 [binaries]
 kausway = "suite"

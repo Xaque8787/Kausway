@@ -105,6 +105,22 @@ jobs:
         continue-on-error: true
         run: cargo test --workspace --no-fail-fast ${{ steps.lock.outputs.flag }}
 
+      - name: Generated Python client bindings (real host integration)
+        id: ffi
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: .
+        run: python3 scripts/ffi/build-python.py --output "$RUNNER_TEMP/client-ffi-python"
+
+      - name: Upload validated Python binding development artifact
+        if: steps.ffi.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-ffi-python-x86_64-linux-gnu-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/client-ffi-python/*
+          if-no-files-found: error
+          retention-days: 14
+
       - name: CLI smoke test
         id: smoke
         continue-on-error: true
@@ -145,6 +161,7 @@ jobs:
           FMT: ${{ steps.fmt.outcome }}
           CLIPPY: ${{ steps.clippy.outcome }}
           TEST: ${{ steps.test.outcome }}
+          FFI: ${{ steps.ffi.outcome }}
           SMOKE: ${{ steps.smoke.outcome }}
           E2E: ${{ steps.e2e.outcome }}
         run: |
@@ -157,10 +174,11 @@ jobs:
             echo "| Formatting | $(mark "$FMT") |"
             echo "| Clippy (warnings are errors) | $(mark "$CLIPPY") |"
             echo "| Unit tests | $(mark "$TEST") |"
+            echo "| Generated Python client bindings | $(mark "$FFI") |"
             echo "| CLI smoke test | $(mark "$SMOKE") |"
             echo "| End-to-end pairing, Range, revoke | $(mark "$E2E") |"
           } >> "$GITHUB_STEP_SUMMARY"
-          for outcome in "$LOCK" "$FMT" "$CLIPPY" "$TEST" "$SMOKE" "$E2E"; do
+          for outcome in "$LOCK" "$FMT" "$CLIPPY" "$TEST" "$FFI" "$SMOKE" "$E2E"; do
             [ "$outcome" = "success" ] || exit 1
           done
 
