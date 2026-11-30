@@ -199,9 +199,14 @@ current authorization.
 The application owns Android `ConnectivityManager` callbacks and invokes
 `notifyNetworkChange` in its scope. This calls the pinned Iroh version's
 `Endpoint.network_change()` API; the SDK does not implement NAT/path selection.
-For example, register a default network callback, notify on available/lost, and
-unregister the callback when your owner is destroyed. ACCESS_NETWORK_STATE is
-needed by the application if it registers these callbacks (the sample does).
+Notifications bypass the pairing/lifecycle mutation lock so Iroh can refresh
+routes while a connection attempt is pending. Register a default network callback
+and notify on available/lost and link-property changes; addresses can arrive after
+`onAvailable`. Unregister the callback when your owner is destroyed.
+ACCESS_NETWORK_STATE is needed by the application if it registers these callbacks
+(the sample does).
+After assigning the initialized client to its owner, notify once to catch changes
+whose callbacks arrived before that assignment. The companion and sample do this.
 
 Iroh may migrate a live connection across paths. When a session has closed, the
 next proxy request attempts a new authorized session with the saved host. The SDK

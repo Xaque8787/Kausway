@@ -117,7 +117,13 @@ class KauswayClient private constructor(@Volatile private var handle: Long) {
     suspend fun stopProxy() { call("stopProxy") }
     /** Retains device identity. Does not revoke the device on the host. */
     suspend fun forgetPairing() { cancelPairing(); call("forgetPairing") }
-    suspend fun notifyNetworkChange() { call("networkChange") }
+    /** Can refresh Iroh while pairing holds the lifecycle mutation lock. */
+    suspend fun notifyNetworkChange() = withContext(Dispatchers.IO + NonCancellable) {
+        val current = handle
+        if (current == 0L) throw KauswayException(KauswayErrorCode.CLOSED, "Client is shut down")
+        decode(NativeBridge.invoke(current, "networkChange", ""))
+        Unit
+    }
     suspend fun getStatus(): ConnectionStatus {
         val s = call("status")
         return ConnectionStatus(

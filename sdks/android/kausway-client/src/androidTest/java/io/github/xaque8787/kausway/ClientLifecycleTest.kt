@@ -3,10 +3,23 @@ package io.github.xaque8787.kausway
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import android.util.Log
+import android.util.Base64
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -79,6 +92,44 @@ class ClientLifecycleTest {
             assertTrue(File(storage, "client.key").isFile)
         } finally { client.shutdown(); client.shutdown(); storage.deleteRecursively() }
     }
+    @Test fun networkChangeReachesNativeWhilePairingIsPending() = runBlocking {
+        val invitation = InstrumentationRegistry.getArguments().getString("kauswayInvite")
+        org.junit.Assume.assumeTrue("No real host fixture supplied", invitation != null)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storage = File(context.noBackupFilesDir, "network-${System.nanoTime()}")
+        val client = KauswayClient.initialize(context, KauswayConfig(storage, relayUrl = "none"))
+        try {
+            // Keep QUIC pending on a silent local socket; the real host token is never redeemed.
+            DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { sink ->
+                val prefix = "kausway://invite/"
+                require(requireNotNull(invitation).startsWith(prefix))
+                val doc = JSONObject(String(Base64.decode(invitation.removePrefix(prefix), Base64.URL_SAFE), Charsets.UTF_8))
+                doc.getJSONObject("addr").put("addrs", JSONArray().put(JSONObject().put("Ip", "127.0.0.1:${sink.localPort}")))
+                val pendingInvite = prefix + Base64.encodeToString(doc.toString().toByteArray(Charsets.UTF_8),
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                val pairing = async {
+                    try { client.pair(pendingInvite); null } catch (error: KauswayException) { error }
+                }
+                var notification: kotlinx.coroutines.Deferred<Unit>? = null
+                var outcome: KauswayException? = null
+                try {
+                    withTimeout(5000) {
+                        while (client.getPairingProgress() != PairingStage.CONNECTING) delay(20)
+                    }
+                    val refresh = async { client.notifyNetworkChange() }
+                    notification = refresh
+                    val refreshed = withTimeoutOrNull(5000) { refresh.await(); true } ?: false
+                    assertTrue("Network refresh must not wait for the pairing deadline", refreshed)
+                    assertEquals(PairingStage.CONNECTING, client.getPairingProgress())
+                } finally {
+                    client.cancelPairing()
+                    outcome = pairing.await()
+                    notification?.await()
+                }
+                assertEquals(KauswayErrorCode.CANCELLED, outcome?.code)
+            }
+        } finally { client.shutdown(); storage.deleteRecursively() }
+    }
     /** Optional real host fixture provided by scripts/android/emulator-e2e.sh. */
     @Test fun realHostRangeAndReconnect() = runBlocking {
         val invite = InstrumentationRegistry.getArguments().getString("kauswayInvite")
@@ -89,7 +140,21 @@ class ClientLifecycleTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val storage = File(context.noBackupFilesDir, "pair-${System.nanoTime()}")
         val client = KauswayClient.initialize(context, KauswayConfig(storage, relayUrl = "none"))
+        // Android cannot supply native route-change events to Iroh automatically.
+        // Exercise the same caller-owned callback contract used by the companion/sample.
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { changes.trySend(Unit) }
+            override fun onLost(network: Network) { changes.trySend(Unit) }
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) { changes.trySend(Unit) }
+        }
+        val monitor = launch { for (change in changes) stage("network refresh") { client.notifyNetworkChange() } }
+        var registered = false
         try {
+            connectivity.registerDefaultNetworkCallback(callback)
+            registered = true
+            stage("initial network refresh") { client.notifyNetworkChange() }
             stage("pair invitation") { client.pair(requireNotNull(invite)) }
             val connection = stage("start proxy after pairing") { client.startProxy() }
             assertEquals(connection, stage("reuse running proxy") { client.startProxy() })
@@ -126,6 +191,12 @@ class ClientLifecycleTest {
             try { client.startProxy(); fail("Expected legacy call to reject root proxy") }
             catch (e: KauswayException) { assertEquals(KauswayErrorCode.CONFIGURATION, e.code) }
             client.forgetPairing()
-        } finally { client.shutdown(); storage.deleteRecursively() }
+        } finally {
+            if (registered) connectivity.unregisterNetworkCallback(callback)
+            changes.close()
+            monitor.cancelAndJoin()
+            client.shutdown()
+            storage.deleteRecursively()
+        }
     }
 }

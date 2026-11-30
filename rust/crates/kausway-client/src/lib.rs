@@ -382,12 +382,17 @@ impl Client {
         }
     }
     pub async fn notify_network_change(&self) -> Result<(), Error> {
-        let inner = self.inner.lock().await;
-        if inner.closed {
+        // Pairing holds inner while awaiting Iroh. Android network notifications
+        // must reach the endpoint during that wait, rather than after its timeout.
+        if self.shutdown.is_cancelled() {
             return Err(Error::Closed);
         }
         self.endpoint.network_change().await;
-        Ok(())
+        if self.shutdown.is_cancelled() {
+            Err(Error::Closed)
+        } else {
+            Ok(())
+        }
     }
     pub async fn status(&self) -> Status {
         let inner = self.inner.lock().await;

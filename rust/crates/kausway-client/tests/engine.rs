@@ -326,6 +326,44 @@ fn body(response: &[u8]) -> &[u8] {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn network_changes_are_not_blocked_by_an_in_progress_pairing() {
+    let dir = TempDir::new();
+    let client = Arc::new(engine(&dir).await);
+    // A live UDP sink keeps the QUIC handshake pending without an ICMP rejection.
+    let sink = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let addr = EndpointAddr::from_parts(
+        SecretKey::generate().public(),
+        [iroh::TransportAddr::Ip(sink.local_addr().unwrap())],
+    );
+    let invitation = InviteLink::new(addr, TOKEN.into()).encode();
+    let pairing_client = client.clone();
+    let pairing = tokio::spawn(async move { pairing_client.pair(&invitation).await });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while client.pairing_stage() != Some(kausway_client::PairingStage::Connecting) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let notification =
+        tokio::time::timeout(Duration::from_secs(2), client.notify_network_change()).await;
+    client.cancel_pairing();
+    let outcome = tokio::time::timeout(Duration::from_secs(2), pairing)
+        .await
+        .unwrap()
+        .unwrap();
+    client.shutdown().await;
+    assert!(matches!(outcome, Err(Error::Cancelled)));
+    notification
+        .expect("network changes must reach Iroh while pairing is waiting")
+        .unwrap();
+    assert!(matches!(
+        client.notify_network_change().await,
+        Err(Error::Closed)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn companion_port_and_protection_are_explicit_and_cannot_change_while_running() {
     let harness = start_host().await;
     let dir = TempDir::new();

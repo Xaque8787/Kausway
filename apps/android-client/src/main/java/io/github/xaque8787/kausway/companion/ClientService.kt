@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.LinkProperties
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -66,6 +67,7 @@ class ClientService : Service() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = changed()
         override fun onLost(network: Network) = changed()
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = changed()
         private fun changed() {
             scope.launch {
                 try { client?.notifyNetworkChange() } catch (_: Exception) { /* Status polling reports connection errors. */ }
@@ -123,7 +125,11 @@ class ClientService : Service() {
         client?.let { return it }
         val relay = getSharedPreferences(SETTINGS, MODE_PRIVATE).getString(RELAY, null)?.trim()?.ifBlank { null }
         return KauswayClient.initialize(applicationContext,
-            KauswayConfig(storage, deviceName = "Android companion", relayUrl = relay)).also { client = it }
+            KauswayConfig(storage, deviceName = "Android companion", relayUrl = relay)).also {
+                client = it
+                // Catch changes delivered while initialize() was still creating the native client.
+                it.notifyNetworkChange()
+            }
     }
 
     private fun connect(invitation: String, port: Int) {

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.LinkProperties
 import android.widget.*
 import io.github.xaque8787.kausway.*
 import kotlinx.coroutines.*
@@ -19,6 +20,7 @@ class MainActivity : Activity() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { scope.launch { runCatching { client?.notifyNetworkChange() } } }
         override fun onLost(network: Network) { scope.launch { runCatching { client?.notifyNetworkChange() } } }
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) { scope.launch { runCatching { client?.notifyNetworkChange() } } }
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -36,7 +38,13 @@ class MainActivity : Activity() {
             })
         }
         layout.addView(invitation); layout.addView(path)
-        button("Initialize") { if (client == null) client = KauswayClient.initialize(applicationContext); output.text = "Initialized" }
+        button("Initialize") {
+            if (client == null) {
+                client = KauswayClient.initialize(applicationContext)
+                client?.notifyNetworkChange()
+            }
+            output.text = "Initialized"
+        }
         button("Pair") { requireNotNull(client).pair(invitation.text.toString()); invitation.text.clear(); output.text = "Paired" }
         button("Start proxy") { requireNotNull(client).startProxy(); output.text = "Proxy running on loopback" }
         button("Diagnostics") { val s = requireNotNull(client).getStatus(); output.text = "${s.state}; ${s.authorization}; path ${s.path}; RTT ${s.rttMs}; policy ${s.transportPolicy}" }
