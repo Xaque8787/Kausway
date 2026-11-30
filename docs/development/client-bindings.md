@@ -5,11 +5,11 @@ foreign-language consumers. It does not start a host, manager, admin UI, or chil
 process. Android continues to use its existing JNI/Kotlin SDK. Neither that SDK
 nor the client engine is replaced by this crate.
 
-This milestone proves the generated Python interface on Linux. It is the
-foundation for an Apple SDK; it is **not** an Apple SDK, XCFramework, companion
-application, or supported public Python package. Apple packaging, Swift platform
-integration and simulator acceptance testing are subsequent milestones. Building
-a companion application is a separate decision from developing an SDK.
+The generated Python interface on Linux proves the language boundary. The
+[Apple development SDK](../../sdks/apple/README.md) adds a Swift wrapper,
+XCFramework packaging and macOS/iOS Simulator CI. Neither is a companion
+application; the Python artifact is not a supported public Python package.
+Building an application remains separate from developing an SDK.
 
 ## Build and validate
 
@@ -57,8 +57,8 @@ installed generator or an unrelated `.so`.
 
 ## Initial integration contract
 
-The names below are from the generated Python interface. Swift will have its
-own generated naming and an application-facing wrapper in the future Apple SDK.
+The names below are from the generated Python interface. Swift has its own naming
+and an application-facing wrapper in the Apple SDK.
 
 ```python
 import kausway_client_ffi as kausway
@@ -118,8 +118,8 @@ The generated Python asynchronous bridge also releases its Rust future when a
 Python task is cancelled; this is tested. Do not assume cancellation rolls back
 a host-side authorization or file write that already completed. Prefer explicit
 `cancel_pairing()` and await completion when managing an active pairing flow.
-Cancellation semantics for Swift tasks must be verified during the Apple SDK
-milestone rather than inferred from this Python test.
+Swift task cancellation uses an explicit SDK cancellation bridge and has its own
+consumer tests; it is not inferred from this Python test.
 
 ### Proxy, status and lifecycle
 
@@ -136,8 +136,8 @@ consumers must tolerate future unknown values. Full status may wait behind a
 pending pairing or session connection. Use `pairing_stage()` for pairing progress.
 
 `notify_network_change()` can run during pairing and must not be placed behind
-an application lifecycle mutex that pairing holds. The future Apple SDK will own
-and test its platform-specific networking integration. This binding itself does
+an application lifecycle mutex that pairing holds. The Apple SDK owns its
+platform-specific networking integration and separate tests. This binding itself does
 not register platform application callbacks.
 
 `forget_pairing()` stops the proxy and deletes the saved host, retains client
@@ -182,6 +182,6 @@ The crate belongs to the **Client** version track via
 `scripts/releases/components.toml`; `releases.toml` remains the source of version
 truth. A version bump is not required just to experiment on a development branch.
 Before a new publication, choose the next Client version and synchronize as
-usual. Later Apple SDK metadata must also be registered under Client, with its
-own build/test and release-asset wiring. No Apple companion app is included in
-this milestone.
+usual. Apple SDK metadata is registered under Client with separate build/test
+wiring. Its final release-asset publication remains a follow-up step. No Apple
+companion app is included.

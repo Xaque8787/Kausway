@@ -19,8 +19,10 @@ class VersionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         paths = ['releases.toml', 'scripts/releases/components.toml', 'rust/Cargo.toml', 'rust/Cargo.lock',
-                 'sdks/android/release-version.properties', 'apps/android-client/release-version.properties', 'integrations/jellyfin/meta.json',
+                 'apps/android-client/release-version.properties', 'integrations/jellyfin/meta.json',
                  'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']
+        registry = tomllib.loads((ROOT / 'scripts/releases/components.toml').read_text())
+        paths += [sdk['path'] for sdk in registry['sdk_versions']]
         paths += [str(path.relative_to(ROOT)) for path in (ROOT / 'rust/crates').glob('*/Cargo.toml')]
         for relative in paths:
             target = self.root / relative
@@ -97,7 +99,8 @@ class VersionTests(unittest.TestCase):
         for name, track in registration(self.root)['rust_packages'].items():
             self.assertEqual(versions[name], '0.6.0' if track == 'client' else previous[name])
         self.assertEqual((self.root / 'integrations/jellyfin/meta.json').read_bytes(), plugin)
-        self.assertIn('version=0.6.0', (self.root / 'sdks/android/release-version.properties').read_text())
+        for sdk in registration(self.root)['sdk_versions']:
+            self.assertIn(f'{sdk["key"]}=0.6.0', (self.root / sdk['path']).read_text())
         self.assertEqual(binary_versions(self.root)['kausway-test-client'], '0.6.0')
 
     def test_container_bump_and_suite_selection_do_not_rewrite_binaries(self):
@@ -176,7 +179,8 @@ class VersionTests(unittest.TestCase):
         self.bump('client', '0.9.0')
         self.sync()
         self.assertEqual(sdk.read_text(), 'version=0.9.0\n')
-        self.assertIn('version=0.9.0', (self.root / 'sdks/android/release-version.properties').read_text())
+        for sdk in registration(self.root)['sdk_versions']:
+            self.assertIn(f'{sdk["key"]}=0.9.0', (self.root / sdk['path']).read_text())
 
     def test_invalid_manifest_leaves_everything_untouched(self):
         self.bump('suite', '0.5')
@@ -192,7 +196,8 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
 
     def test_scope_supports_partial_suite_docker_stage(self):
-        (self.root / 'sdks/android/release-version.properties').unlink()
+        for sdk in registration(self.root)['sdk_versions']:
+            (self.root / sdk['path']).unlink()
         self.assertFalse(planned_updates(self.root, scope='suite'))
         with self.assertRaises(FileNotFoundError):
             planned_updates(self.root)

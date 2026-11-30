@@ -37,6 +37,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/releases -p 'test_*.py'
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+          python3 -m unittest discover -s scripts/apple -p 'test_*.py'
 
       - name: Install pinned Rust toolchain
         run: |
@@ -284,6 +285,10 @@ jobs:
     name: Android SDK validation
     uses: ./.github/workflows/android-sdk.yml
 
+  apple_sdk:
+    name: Apple SDK validation
+    uses: ./.github/workflows/apple-sdk.yml
+
   containers:
     name: Development container validation
     needs: binaries
@@ -292,7 +297,7 @@ jobs:
   validation_summary:
     name: Validation summary
     if: always()
-    needs: [rust, msrv, plugin, docker, binaries, android_sdk, containers, release_candidates]
+    needs: [rust, msrv, plugin, docker, binaries, android_sdk, apple_sdk, containers, release_candidates]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

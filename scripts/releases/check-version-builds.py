@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from versions import ROOT, planned_updates
+from versions import ROOT, planned_updates, registration
 
 
 def main():
@@ -14,8 +14,10 @@ def main():
         root = Path(temporary)
         shutil.copytree(ROOT / 'rust', root / 'rust', ignore=shutil.ignore_patterns('target'))
         shutil.copytree(ROOT / 'scripts/releases', root / 'scripts/releases', ignore=shutil.ignore_patterns('__pycache__'))
-        for relative in ['releases.toml', 'sdks/android/release-version.properties', 'apps/android-client/release-version.properties',
-                         'integrations/jellyfin/meta.json', 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']:
+        metadata = ['releases.toml', 'apps/android-client/release-version.properties',
+                    'integrations/jellyfin/meta.json', 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']
+        metadata += [sdk['path'] for sdk in registration(ROOT)['sdk_versions']]
+        for relative in metadata:
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)

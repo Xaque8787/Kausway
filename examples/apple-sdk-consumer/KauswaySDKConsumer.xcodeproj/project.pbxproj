@@ -1,0 +1,28 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        A00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600;}; buildConfigurationList = A00000000000000000000010; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000002; packageReferences = (A00000000000000000000030); productRefGroup = A00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000004);};
+        A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000006, A00000000000000000000003); sourceTree = "<group>";};
+        A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000007); name = Products; sourceTree = "<group>";};
+        A00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000011; buildPhases = (A00000000000000000000008, A00000000000000000000009); buildRules = (); dependencies = (); name = KauswaySDKConsumerTests; packageProductDependencies = (A00000000000000000000031); productName = KauswaySDKConsumerTests; productReference = A00000000000000000000007; productType = "com.apple.product-type.bundle.unit-test";};
+        A00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClientTests.swift; path = ../../sdks/apple/Tests/KauswayClientTests/ClientTests.swift; sourceTree = SOURCE_ROOT;};
+        A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = TestInfo.plist; sourceTree = SOURCE_ROOT;};
+        A00000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KauswaySDKConsumerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR;};
+        A00000000000000000000008 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000020); runOnlyForDeploymentPostprocessing = 0;};
+        A00000000000000000000009 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000021); runOnlyForDeploymentPostprocessing = 0;};
+        A00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000012, A00000000000000000000013); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+        A00000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000014, A00000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+        A00000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;}; name = Debug;};
+        A00000000000000000000013 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;}; name = Release;};
+        A00000000000000000000014 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = TestInfo.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"); PRODUCT_BUNDLE_IDENTIFIER = io.github.xaque8787.kausway.sdk-tests; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; TARGETED_DEVICE_FAMILY = "1,2";}; name = Debug;};
+        A00000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = TestInfo.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"); PRODUCT_BUNDLE_IDENTIFIER = io.github.xaque8787.kausway.sdk-tests; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = "1,2";}; name = Release;};
+        A00000000000000000000020 = {isa = PBXBuildFile; fileRef = A00000000000000000000005;};
+        A00000000000000000000021 = {isa = PBXBuildFile; productRef = A00000000000000000000031;};
+        A00000000000000000000030 = {isa = XCLocalSwiftPackageReference; relativePath = ../../sdks/apple;};
+        A00000000000000000000031 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000030; productName = KauswayClient;};
+    };
+    rootObject = A00000000000000000000001;
+}

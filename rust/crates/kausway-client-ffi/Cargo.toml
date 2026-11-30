@@ -27,3 +27,8 @@ kausway-rendezvous.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding", "tokio"] }
+
+[dev-dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true

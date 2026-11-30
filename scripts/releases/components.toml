@@ -32,6 +32,13 @@ format = "properties"
 path = "sdks/android/release-version.properties"
 key = "version"
 
+[[sdk_versions]]
+name = "apple"
+track = "client"
+format = "properties"
+path = "sdks/apple/release-version.properties"
+key = "version"
+
 [android_companion]
 path = "apps/android-client/release-version.properties"
 key = "versionCode"

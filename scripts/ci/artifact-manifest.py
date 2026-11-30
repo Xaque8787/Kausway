@@ -30,7 +30,7 @@ def inventory(directory, output_name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
-    parser.add_argument('--kind', choices=['android-sdk', 'android-companion', 'jellyfin-plugin', 'container', 'client-ffi-python'], required=True)
+    parser.add_argument('--kind', choices=['android-sdk', 'android-companion', 'jellyfin-plugin', 'container', 'client-ffi-python', 'apple-sdk'], required=True)
     parser.add_argument('--target', required=True)
     parser.add_argument('--commit', required=True)
     args = parser.parse_args()

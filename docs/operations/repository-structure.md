@@ -8,13 +8,16 @@ release tooling and deployment definitions separately. See the root
 
 | Directory | Purpose |
 |---|---|
-| `rust/` | Rust workspace: transport, host, configuration, manager, shared client engine and Android JNI adapter |
+| `rust/` | Rust workspace: suite/transport, shared client engine, Android JNI adapter and client UniFFI bindings |
 | `sdks/android/` | Kotlin SDK, Gradle wrapper and Android build configuration |
+| `sdks/apple/` | Swift client SDK, package manifest and public consumer tests; generated bindings/XCFrameworks are build outputs |
 | `examples/android-basic/` | Example consuming the built AAR; included as Gradle project `:sample` |
+| `examples/apple-sdk-consumer/` | Independent Xcode SDK acceptance target and shared test scheme, not a companion app |
 | `integrations/jellyfin/` | Reference plugin, tests and pinned .NET SDK |
 | `deploy/jellyfin/` | Combined Jellyfin/Kausway Dockerfile, Compose and entrypoint |
 | `deploy/standalone/` | Multi-architecture manager/host/admin suite image and sidecar Compose |
 | `scripts/android/` | Native/AAR builds, artifact inspection and emulator fixtures |
+| `scripts/apple/` | Apple SDK builds, packaging verification, real-host Swift/simulator tests |
 | `scripts/ci/` | Version checks and end-to-end/smoke validation |
 | `scripts/packaging/` | Binary/SDK/plugin packaging and verified image staging |
 | `scripts/releases/` | Independent release versions, candidate inventories and manual publication |
@@ -27,6 +30,9 @@ release tooling and deployment definitions separately. See the root
 - `rust/` remains the existing Cargo workspace with the same crate boundaries.
 - `sdks/android/` owns the Gradle build and wrapper. `:sample` maps explicitly to
   `examples/android-basic/`; it consumes the root `dist/` AAR, not a project dependency.
+- `sdks/apple/` owns the application-facing Swift SDK. `scripts/apple/` stages a
+  self-contained package/XCFramework plus an independent consumer, and CI validates
+  those staged files. Apple companion applications remain outside this SDK milestone.
 - `integrations/jellyfin/plugin/` and `tests/` retain their assembly names and
   namespaces. `global.json` at their common parent pins the .NET SDK.
 - `scripts/packaging/` owns binary archive and plugin layout generation.

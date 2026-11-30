@@ -1,0 +1,94 @@
+name: Apple SDK
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.1"
+      CARGO_TERM_COLOR: always
+      CARGO_BUILD_JOBS: "3"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Record Xcode and install Rust targets
+        id: xcode
+        run: |
+          xcodebuild -version
+          swift --version
+          echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal \
+            --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: apple-sdk-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Version and packaging policy checks
+        run: |
+          python3 scripts/releases/sync-versions.py --check
+          python3 -m unittest discover -s scripts/apple -p 'test_*.py'
+      - name: Build device, simulator and macOS SDK
+        run: python3 scripts/apple/build-sdk.py build --output "$RUNNER_TEMP/apple-sdk"
+      - name: Build local host and fixture encoder
+        working-directory: rust
+        run: |
+          cargo build --locked -p kausway-host --bin kausway-host
+          cargo build --locked -p kausway-client-ffi --example apple-fixture
+      - name: macOS Swift package acceptance against real host
+        run: |
+          python3 scripts/apple/test-sdk.py \
+            --host "$CARGO_TARGET_DIR/debug/kausway-host" \
+            --encoder "$CARGO_TARGET_DIR/debug/examples/apple-fixture" \
+            --junit "$RUNNER_TEMP/apple-macos.xml" -- \
+            swift test --package-path "$RUNNER_TEMP/apple-sdk/KauswayClient" \
+              --parallel --num-workers 1 --disable-swift-testing --xunit-output "$RUNNER_TEMP/apple-macos.xml"
+      - name: iOS Simulator independent consumer and real-host acceptance
+        run: |
+          python3 scripts/apple/test-ios.py --artifact "$RUNNER_TEMP/apple-sdk" \
+            --host "$CARGO_TARGET_DIR/debug/kausway-host" \
+            --encoder "$CARGO_TARGET_DIR/debug/examples/apple-fixture" \
+            --work "$RUNNER_TEMP/apple-ios-tests"
+      - name: Both macOS consumer architectures compile and link
+        run: |
+          for arch in arm64 x86_64; do
+            swift build --package-path "$RUNNER_TEMP/apple-sdk/KauswayClient" --build-tests \
+              --arch "$arch" --scratch-path "$RUNNER_TEMP/apple-macos-$arch"
+          done
+      - name: iOS device consumer compiles and links without signing
+        run: |
+          xcodebuild build-for-testing \
+            -project "$RUNNER_TEMP/apple-sdk/Consumer/KauswaySDKConsumer.xcodeproj" \
+            -scheme KauswaySDKConsumer -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/apple-device-build" CODE_SIGNING_ALLOWED=NO
+      - name: Finalize tested SDK development artifact
+        run: python3 scripts/apple/build-sdk.py finalize --output "$RUNNER_TEMP/apple-sdk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-sdk-development-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apple-sdk-artifact/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve Apple acceptance results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apple-sdk-results-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/apple-macos.xml
+            ${{ runner.temp }}/apple-ios-tests/sdk-ios.xcresult
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,3 +1,7 @@
 # UniFFI 0.33 global configuration passed explicitly to --config.
 [crates.kausway_client_ffi.bindings.python]
 cdylib_name = "kausway_client_ffi"
+
+[crates.kausway_client_ffi.bindings.swift]
+module_name = "KauswayClientNative"
+ffi_module_name = "KauswayClientFFI"

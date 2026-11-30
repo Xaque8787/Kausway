@@ -155,6 +155,7 @@ own username/password.
 - [Android/Termux walkthrough](docs/android/storage.md#termux-client-test): select the phone's binary and keep its data in private storage.
 - [End-to-end CLI walkthrough](docs/getting-started/local-testing.md): test with a simple HTTP server, fetch files and use the proxy.
 - [Android SDK integration](docs/android/README.md): embed the client engine directly in an app instead of running the CLI.
+- [Apple SDK development](sdks/apple/README.md): embed the client in an iOS/macOS app using Swift; download CI SDK artifacts once that commit's Apple validation passes.
 - [Android companion app](apps/android-client/README.md): sideload installation, updates, phone/TV controls and background operation; CI development APKs are also available.
 
 ## More documentation

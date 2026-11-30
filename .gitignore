@@ -37,6 +37,14 @@ deploy/jellyfin/kausway-data/
 # Python fixture-test caches
 __pycache__/
 
+# Apple SDK generated bindings, binary frameworks and consumer test outputs
+sdks/apple/Generated/
+sdks/apple/Artifacts/
+sdks/apple/.build/
+sdks/apple/.swiftpm/
+examples/apple-sdk-consumer/DerivedData/
+*.xcresult/
+
 # Jellyfin plugin build outputs
 integrations/jellyfin/**/bin/
 integrations/jellyfin/**/obj/

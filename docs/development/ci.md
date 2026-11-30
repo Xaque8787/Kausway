@@ -21,6 +21,7 @@ never qualifies a commit for publication.
 - Combined Jellyfin image build/smoke test.
 - Linux AMD64/ARM64 and Android ARM64/ARMv7 binary builds/packages.
 - Android SDK, independent consumer and real-host emulator checks.
+- Apple SDK device/simulator/macOS libraries, Swift consumers and real-host simulator checks.
 - AMD64/ARM64 suite containers and Alpine/Ubuntu embedding tests.
 - Complete suite/client release candidate inventories and payload validation.
 
@@ -65,6 +66,7 @@ development version and target; manifests include each binary's actual track ver
 | --- | --- |
 | `development-kausway-...-<target>-run...-attempt...` | Suite/component `.tar.gz` archives, notices, manifests and checksums |
 | `client-ffi-python-x86_64-linux-gnu-...` | Generated Python module, matching native library, example, checksums and provenance; uploaded after real-host binding tests |
+| `apple-sdk-development-...` | Swift package, universal macOS/simulator and ARM64 device XCFramework, independent Xcode consumer, notices and provenance; uploaded after Apple acceptance |
 | `android-sdk-development-...` | AAR/POM, native libraries, sample APK and provenance; uploaded before emulator testing |
 | `android-companion-development-...` | Phone/TV companion debug APK, checksums, notices and provenance; uploaded before emulator testing |
 | `kausway-android-sdk-...` | SDK files, unsigned release companion APK and usage guide, uploaded only after phone/TV emulator success |
@@ -130,7 +132,7 @@ Source builds remain available through `deploy/standalone/Dockerfile`; see the
 
 ## Manual development builds
 
-**Development binaries**, **Android SDK**, and **Development containers** also have
+**Development binaries**, **Android SDK**, **Apple SDK**, and **Development containers** also have
 manual dispatch. Select the branch/tag to build. A standalone manual container run
 builds from repository source; calls from Build Validation use the same-run binary
 artifacts. Component-only runs do not replace the parent validation summary.

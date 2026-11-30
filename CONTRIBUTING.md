@@ -20,7 +20,7 @@ checks, containers and release-candidate packaging. They publish no final releas
    ```
 
    CI also runs lint/MSRV checks, the real-process suite matrix, plugin builds/tests,
-   Android SDK/consumer/emulator checks and native Linux container/binary tests.
+   Android SDK/consumer/emulator checks, Apple SDK/consumer/simulator checks and native Linux container/binary tests.
    See [CI details](docs/development/ci.md) and [pinned tools](docs/operations/versions.md).
 3. Push the branch and inspect **Build Validation → Validation summary**. A
    downloadable artifact can exist before another required job fails; wait for the
@@ -60,7 +60,9 @@ bash scripts/android/build-aar.sh
 (cd sdks/android && ./gradlew :sample:assembleDebug :kausway-client:assembleDebugAndroidTest)
 ```
 
-Maven Central publication and iOS bindings are planned separately. To create
+The [Apple SDK development guide](sdks/apple/README.md) covers Swift/XCFramework
+builds and simulator testing; Apple artifacts are not yet published Client assets.
+Maven Central publication remains separate. To create
 downloadable archives, follow [development packaging](docs/operations/development-binaries.md).
 
 ## Prepare and publish a release
