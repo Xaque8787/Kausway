@@ -61,6 +61,14 @@ jobs:
             --host "$CARGO_TARGET_DIR/debug/kausway-host" \
             --encoder "$CARGO_TARGET_DIR/debug/examples/apple-fixture" \
             --work "$RUNNER_TEMP/apple-ios-tests"
+      - name: Both iOS Simulator consumer architectures compile and link
+        run: |
+          xcodebuild build-for-testing \
+            -project "$RUNNER_TEMP/apple-sdk/Consumer/KauswaySDKConsumer.xcodeproj" \
+            -scheme KauswaySDKConsumer -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/apple-simulator-build" \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO
       - name: Both macOS consumer architectures compile and link
         run: |
           for arch in arm64 x86_64; do

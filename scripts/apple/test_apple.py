@@ -1,9 +1,12 @@
 """Fail-closed Apple packaging and acceptance evidence, runnable without Xcode."""
 import importlib.util
+import json
 from pathlib import Path
 import plistlib
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import call, patch
 
 
 def module(name, file):
@@ -15,6 +18,7 @@ def module(name, file):
 
 sdk = module('apple_sdk_builder', 'build-sdk.py')
 acceptance = module('apple_sdk_acceptance', 'test-sdk.py')
+ios = module('apple_sdk_simulator', 'test-ios.py')
 
 
 class AppleSDKTests(unittest.TestCase):
@@ -87,6 +91,64 @@ class AppleSDKTests(unittest.TestCase):
                 plistlib.dump({'TestConfigurations': []}, output)
             with self.assertRaises(ValueError):
                 acceptance.set_test_environment(path, {})
+
+    def test_simulator_build_aligns_package_and_consumer_and_preserves_acceptance(self):
+        for build_fails in (False, True):
+            with self.subTest(build_fails=build_fails), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                work = root / 'tests'
+                products = work / 'DerivedData/Build/Products'
+                plan = products / 'SDK.xctestrun'
+                runner = products / 'Debug-iphonesimulator/SDK-Runner.app/Info.plist'
+                device = {'name': 'iPhone Fixture', 'isAvailable': True,
+                          'deviceTypeIdentifier': 'fixture-type'}
+                output = [json.dumps({'devices': {'fixture.iOS-18-5': [device]}}).encode(),
+                          json.dumps({'devicetypes': []}).encode(), 'owned-simulator\n']
+                commands = []
+
+                def run(*command):
+                    commands.append(command)
+                    if command[:2] == ('xcodebuild', 'build-for-testing'):
+                        # The override must reach SwiftPM dependencies as well as
+                        # the consumer; a target-only setting leaves them mismatched.
+                        self.assertIn('ONLY_ACTIVE_ARCH=YES', command)
+                        self.assertIn('platform=iOS Simulator,id=owned-simulator', command)
+                        self.assertFalse(any(arg.startswith('ARCHS=') for arg in command))
+                        if build_fails:
+                            raise subprocess.CalledProcessError(65, command)
+                        runner.parent.mkdir(parents=True)
+                        with runner.open('wb') as destination:
+                            plistlib.dump({'CFBundleName': 'Fixture'}, destination)
+                        plan.write_bytes(b'generated test plan')
+
+                arguments = ['test-ios.py', '--artifact', str(root / 'artifact'), '--host', str(root / 'host'),
+                             '--encoder', str(root / 'encoder'), '--work', str(work)]
+                with patch.object(ios.sys, 'argv', arguments), \
+                     patch.object(ios.subprocess, 'check_output', side_effect=output), \
+                     patch.object(ios, 'run', side_effect=run), \
+                     patch.object(ios.subprocess, 'run') as cleanup:
+                    if build_fails:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            ios.main()
+                    else:
+                        ios.main()
+                    cleanup.assert_has_calls([
+                        call(['xcrun', 'simctl', 'shutdown', 'owned-simulator'], check=False),
+                        call(['xcrun', 'simctl', 'delete', 'owned-simulator'], check=False),
+                    ])
+                acceptance_commands = [command for command in commands if '--xctestrun' in command]
+                if build_fails:
+                    self.assertEqual(acceptance_commands, [])
+                else:
+                    self.assertEqual(len(acceptance_commands), 1)
+                    command = acceptance_commands[0]
+                    self.assertEqual(command[1], str(ios.ROOT / 'scripts/apple/test-sdk.py'))
+                    self.assertEqual(command[command.index('--xctestrun') + 1], str(plan))
+                    self.assertIn('test-without-building', command)
+                    with runner.open('rb') as source:
+                        info = plistlib.load(source)
+                    self.assertEqual(info['CFBundleName'], 'Fixture')
+                    self.assertTrue(info['NSAppTransportSecurity']['NSAllowsLocalNetworking'])
 
 
 if __name__ == '__main__':

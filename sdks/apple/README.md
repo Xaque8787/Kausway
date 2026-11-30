@@ -15,7 +15,7 @@ the platform validation and integration have been reviewed.
 | Platform | Native library | Validation |
 | --- | --- | --- |
 | iOS 15+ device | ARM64 | Cross-build and independent consumer link without signing; no physical-device execution |
-| iOS Simulator | ARM64 and x86-64 | Both libraries built; real-host SDK tests run on the GitHub runner's simulator architecture |
+| iOS Simulator | ARM64 and x86-64 | Both consumers built/linked; real-host SDK tests run on the GitHub runner's simulator architecture |
 | macOS 12+ | ARM64 and x86-64 | Both consumers built/linked; real-host Swift tests run on the runner's native architecture |
 
 Use Xcode 16+/Swift 6. The package uses Swift 5 language mode with Swift concurrency.
@@ -223,7 +223,10 @@ python3 scripts/apple/build-sdk.py finalize --output /tmp/kausway-apple-sdk
 
 Finalization makes `/tmp/kausway-apple-sdk-artifact`, excluding build caches and
 test results. CI uploads it only after macOS acceptance, simulator acceptance,
-both macOS consumer builds and an unsigned iOS-device consumer build succeed.
+both simulator and macOS consumer architectures compile/link, and an unsigned
+iOS-device consumer build succeeds. Simulator execution builds the consumer and
+its Swift package dependencies for the selected device with `ONLY_ACTIVE_ARCH=YES`.
+A separate generic simulator build uses `ONLY_ACTIVE_ARCH=NO` for both architectures.
 Tests use a real local host, genuine single-use tokens, encrypted short-code
 records, loopback routing and a local gateway; no public DHT/relay is required.
 Result verifiers reject skips or missing tests. SDK/XCTest artifacts require no

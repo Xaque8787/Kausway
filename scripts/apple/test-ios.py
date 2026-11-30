@@ -41,7 +41,10 @@ def main():
         project = args.artifact / 'Consumer/KauswaySDKConsumer.xcodeproj'
         run('xcodebuild', 'build-for-testing', '-project', str(project), '-scheme', 'KauswaySDKConsumer',
             '-configuration', 'Debug', '-destination', f'platform=iOS Simulator,id={udid}',
-            '-derivedDataPath', str(derived), 'CODE_SIGNING_ALLOWED=NO')
+            # Apply to the consumer and SwiftPM dependencies together. Otherwise Xcode
+            # can build the tests for both simulator architectures but the package
+            # only for the selected device, leaving an unimportable Swift module.
+            '-derivedDataPath', str(derived), 'ONLY_ACTIVE_ARCH=YES', 'CODE_SIGNING_ALLOWED=NO')
         plans = list((derived / 'Build/Products').glob('*.xctestrun'))
         if len(plans) != 1:
             raise ValueError('Expected exactly one generated SDK simulator test plan')
