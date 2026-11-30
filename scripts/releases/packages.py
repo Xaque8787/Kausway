@@ -12,6 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
+from android_apk import apk_name, sign_apk, verify_payload, verify_signature
 from layout import SUITE, TARGETS, archive_name, assets, groups
 from versions import ROOT, load_release, parse_version, plugin_version
 
@@ -124,7 +125,7 @@ def verify_sdk(directory, release):
         if not files.get(name):
             raise ValueError(f'Missing SDK payload: {name}')
     with zipfile.ZipFile(io.BytesIO(files['classes.jar'])) as classes:
-        for name in ['KauswayClient', 'NativeBridge', 'ConnectionStatus', 'KauswayConfig']:
+        for name in ['KauswayClient', 'NativeBridge', 'ConnectionStatus', 'KauswayConfig', 'ProxyOptions']:
             if f'io/github/xaque8787/kausway/{name}.class' not in classes.namelist():
                 raise ValueError('SDK Kotlin API classes are missing')
     with zipfile.ZipFile(io.BytesIO(files['libs/rustls-platform-verifier.jar'])) as verifier:
@@ -152,9 +153,10 @@ def verify_sdk(directory, release):
                 raise ValueError(f'Missing SDK notices: {suffix}')
     if not (directory / (base + '-README.md')).read_text().strip():
         raise ValueError('Missing SDK usage guide')
+    return files
 
 
-def write_inventory(directory, track, release, commit, sources):
+def write_inventory(directory, track, release, commit, sources, android_signing=None):
     wanted = set(assets(track, release))
     if {path.name for path in directory.iterdir()} != wanted:
         raise ValueError('Unexpected/missing release payloads')
@@ -163,6 +165,10 @@ def write_inventory(directory, track, release, commit, sources):
             'prerelease': parse_version(release[track]['version']).prerelease is not None, 'commit': commit,
             'sources': sources, 'assets': {name: {'sha256': digest(directory / name), 'size': (directory / name).stat().st_size}
                                         for name in sorted(wanted)}}
+    if track == 'client':
+        info['android_version_code'] = release['client']['android_version_code']
+        if android_signing is not None:
+            info['android_signing'] = android_signing
     (directory / 'RELEASE-MANIFEST.json').write_text(json.dumps(info, indent=2) + '\n')
     for name in sorted(wanted):
         (directory / (name + '.sha256')).write_text(f'{info["assets"][name]["sha256"]}  {name}\n')
@@ -178,6 +184,9 @@ def verify_inventory(directory, track, release, commit=None):
         raise ValueError('Release source mismatch')
     if info['prerelease'] != (parse_version(info['version']).prerelease is not None):
         raise ValueError('Incorrect prerelease classification')
+    if track == 'client' and (type(info.get('android_version_code')) is not int or
+                              info['android_version_code'] != release['client']['android_version_code']):
+        raise ValueError('Android versionCode disagrees with releases.toml')
     wanted = set(assets(track, release))
     expected = wanted | {name + '.sha256' for name in wanted} | {'SHA256SUMS', 'RELEASE-MANIFEST.json'}
     if {path.name for path in directory.iterdir()} != expected or set(info['assets']) != wanted:
@@ -198,7 +207,7 @@ def verify_inventory(directory, track, release, commit=None):
     return info
 
 
-def verify_candidate(directory, track, release, commit=None):
+def verify_candidate(directory, track, release, commit=None, require_signed=None):
     info = verify_inventory(directory, track, release, commit)
     verifier, package = binary_tools()
     binary_hashes = {}
@@ -223,11 +232,38 @@ def verify_candidate(directory, track, release, commit=None):
         if track == 'suite' and not info['prerelease']:
             verify_plugin(directory / f'JellyfinKausway_{plugin_version(release)}.zip', release)
         if track == 'client':
-            verify_sdk(directory, release)
+            sdk = verify_sdk(directory, release)
+            signing = info.get('android_signing')
+            if require_signed is True and signing is None:
+                raise ValueError('Published Client release requires a signed companion APK')
+            if require_signed is False and signing is not None:
+                raise ValueError('CI Client candidate must not contain a signed APK')
+            verify_payload(directory / apk_name(release), release, sdk, signing)
+            if require_signed is True:
+                verify_signature(directory / apk_name(release), signing['certificate_sha256'])
+            if not (directory / f'kausway-companion-{release["client"]["version"]}-README.md').read_text().strip():
+                raise ValueError('Missing companion usage guide')
         if track == 'container':
             descriptor = json.loads((directory / assets('container', release)[0]).read_text())
             verify_container_descriptor(descriptor, release, info['commit'])
     return info
+
+
+def sign_client_candidate(directory, output, release, env):
+    info = verify_candidate(directory, 'client', release, require_signed=False)
+    if output.exists():
+        raise ValueError('Signed Client output already exists')
+    output.mkdir(parents=True)
+    name = apk_name(release)
+    for asset in assets('client', release):
+        if asset != name:
+            shutil.copyfile(directory / asset, output / asset)
+    fingerprint = sign_apk(directory / name, output / name, env)
+    signing = {'certificate_sha256': fingerprint, 'unsigned_apk_sha256': digest(directory / name),
+               'candidate_manifest_sha256': digest(directory / 'RELEASE-MANIFEST.json'), 'key_algorithm': 'RSA'}
+    write_inventory(output, 'client', release, info['commit'], info['sources'], signing)
+    verify_candidate(output, 'client', release, info['commit'], require_signed=True)
+    return output
 
 
 def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, allow_dirty=False):

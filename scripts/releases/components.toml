@@ -30,3 +30,7 @@ track = "client"
 format = "properties"
 path = "sdks/android/release-version.properties"
 key = "version"
+
+[android_companion]
+path = "apps/android-client/release-version.properties"
+key = "versionCode"

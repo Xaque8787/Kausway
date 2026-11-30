@@ -20,7 +20,7 @@ All proposed edits are validated before any files are written.
 | Track | Members |
 | --- | --- |
 | Suite | Manager, host, admin, suite archives, Jellyfin plugin |
-| Client | Shared client engine, CLI client, Android JNI adapter and Android SDK |
+| Client | Shared client engine, CLI client, Android JNI adapter, SDK and companion APK |
 | Container | Image packaging; explicitly selects a suite release |
 
 Read the current source versions and selected suite dependency from `releases.toml`.
@@ -100,6 +100,13 @@ distinction; candidate and publication inventory checks enforce it.
 version for existing callers. `--track client` or `--track container` prints that
 track after validation. Legacy `v...` suite tag syntax remains accepted by the helper
 for compatibility; final publication creates only the track-prefixed tags.
+
+The companion uses the Client SemVer as its release `versionName` and a separate
+integer `client.android_version_code` from `releases.toml`. Synchronization writes
+that counter to the registered `apps/android-client/release-version.properties`.
+Increase it for each Client publication, including prereleases and SDK-only fixes;
+the publisher requires it to exceed all previously published companion counters.
+It does not create another release track or force Suite/Container version changes.
 
 Scoped checks exist only for partial source Docker stages:
 

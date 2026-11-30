@@ -52,7 +52,11 @@ jobs:
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/android/build-aar.sh
       - name: Independent AAR consumer compiles
         working-directory: sdks/android
-        run: ./gradlew :sample:assembleDebug :kausway-client:assembleDebugAndroidTest :companion:assembleDebug :companion:assembleDebugAndroidTest :companion:lintDebug
+        run: ./gradlew :sample:assembleDebug :kausway-client:assembleDebugAndroidTest :companion:assembleDebug :companion:assembleDebugAndroidTest :companion:lintDebug :companion:assembleRelease :companion:lintRelease
+      - name: Verify release APK and disposable signing-key acceptance
+        env:
+          KAUSWAY_COMPANION_APK: ${{ github.workspace }}/apps/android-client/build/outputs/apk/release/companion-release-unsigned.apk
+        run: python3 -m unittest discover -s scripts/releases -p 'test_android_apk.py'
       - name: Stage companion development APK
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -136,6 +140,11 @@ jobs:
           for suffix in .aar .pom -sources.jar -notices.tar.gz -README.md; do
             cp "dist/kausway-client-android-$VERSION$suffix" "dist/kausway-client-android-$VERSION$suffix.sha256" "$RUNNER_TEMP/sdk-candidate/"
           done
+          companion="kausway-companion-$VERSION"
+          cp apps/android-client/build/outputs/apk/release/companion-release-unsigned.apk "$RUNNER_TEMP/sdk-candidate/$companion-android-universal.apk"
+          cp apps/android-client/README.md "$RUNNER_TEMP/sdk-candidate/$companion-README.md"
+          (cd "$RUNNER_TEMP/sdk-candidate" && sha256sum "$companion-android-universal.apk" > "$companion-android-universal.apk.sha256")
+          (cd "$RUNNER_TEMP/sdk-candidate" && sha256sum "$companion-README.md" > "$companion-README.md.sha256")
           python3 scripts/ci/artifact-manifest.py --directory "$RUNNER_TEMP/sdk-candidate" \
             --kind android-sdk --target android-arm64-armv7-x86_64 --commit "$GITHUB_SHA"
       - name: Upload validated SDK assets

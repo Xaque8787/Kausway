@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       client:
-        description: Publish client CLI and Android SDK
+        description: Publish client CLI, Android SDK and signed sideload APK
         type: boolean
         default: false
       container:
@@ -47,6 +47,15 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-java@v5
+        if: inputs.client
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        if: inputs.client
+        with:
+          packages: 'build-tools;35.0.0'
       - name: Verify pinned main commit, exact CI evidence and release state
         id: plan
         env:
@@ -112,9 +121,21 @@ jobs:
         with:
           name: ${{ needs.preflight.outputs.plan_artifact }}
           path: ${{ runner.temp }}/plan
-      - name: Promote verified client and SDK candidate without rebuilding
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+      - name: Sign and promote verified Client candidate without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           python3 scripts/releases/publish-release.py binary --track client \
             --plan "$RUNNER_TEMP/plan/release-plan.json" --work "$RUNNER_TEMP/publish-client"

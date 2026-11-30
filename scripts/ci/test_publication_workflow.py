@@ -1,5 +1,6 @@
 """Guard the manual-only publication boundary and independent development CI."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,13 +16,19 @@ class PublicationWorkflowTests(unittest.TestCase):
             if path.name != 'publish-release.yml':
                 self.assertNotRegex(text, r'(contents|packages):\s*write', path.name)
                 self.assertNotIn('docker/login-action', text, path.name)
+                self.assertNotIn('secrets.', text, path.name)
         publisher = (workflows / 'publish-release.yml').read_text()
         trigger = publisher.split('on:', 1)[1].split('\npermissions:', 1)[0]
         self.assertIn('workflow_dispatch:', trigger)
         self.assertNotRegex(trigger, r'\n\s+(push|pull_request|workflow_run):')
         self.assertIn("if: github.ref == 'refs/heads/main'", publisher)
         self.assertIn('group: release-publication\n  cancel-in-progress: false', publisher)
-        self.assertNotIn('secrets.', publisher)
+        signing_secrets = {'ANDROID_SIGNING_KEYSTORE_BASE64', 'ANDROID_SIGNING_STORE_PASSWORD',
+                           'ANDROID_SIGNING_KEY_ALIAS', 'ANDROID_SIGNING_KEY_PASSWORD'}
+        self.assertEqual(set(re.findall(r'secrets\.([A-Z_0-9]+)', publisher)), signing_secrets)
+        client = publisher.split('\n  publish_client:', 1)[1].split('\n  container_build:', 1)[0]
+        self.assertNotIn('secrets.', publisher.replace(client, ''))
+        self.assertIn('vars.ANDROID_SIGNING_CERT_SHA256', client)
 
     def test_jobs_use_pinned_checkouts_and_independent_tracks(self):
         text = (ROOT / '.github/workflows/publish-release.yml').read_text()

@@ -188,7 +188,7 @@ class Publisher:
         artifact = max(matches, key=lambda item: int(item['name'][len(prefix):]))
         artifact = self.artifact(run, artifact['name'])
         path = self.download_artifact(artifact)
-        info = verify_candidate(path, track, release, commit)
+        info = verify_candidate(path, track, release, commit, require_signed=False if track == 'client' else None)
         self.check_clean(info, run)
         checksum = digest(path / 'RELEASE-MANIFEST.json')
         if expected_digest and checksum != expected_digest:
@@ -220,7 +220,7 @@ class Publisher:
                 raise ValueError('Invalid/incomplete/duplicate release asset')
             seen.add(name)
             self.api.download(self.prefix + f'/releases/assets/{asset["id"]}', directory / name)
-        info = verify_candidate(directory, track, versions, commit)
+        info = verify_candidate(directory, track, versions, commit, require_signed=True if track == 'client' else None)
         self.check_clean(info)
         self.checked_tag(release['tag_name'], info['commit'])
         if release['prerelease'] != info['prerelease']:
@@ -255,6 +255,8 @@ class Publisher:
             tagged = self.checked_tag(tag, commit) if release is not None else self.tag_commit(tag)
             state = release_state(release, tagged, commit, version)
             check_advancement(track, version, history, complete=state == 'complete')
+            if track == 'client' and state != 'complete':
+                self.check_android_advancement(versions, history)
             item = {'state': state, 'tag': tag, 'version': version}
             if state == 'complete':
                 _, info = self.download_release(release, track, versions, commit)
@@ -267,6 +269,24 @@ class Publisher:
             if 'suite' not in selected or versions['suite']['version'] != versions['container']['suite_version']:
                 self.selected_suite(versions)
         return plan
+
+    def check_android_advancement(self, versions, history):
+        for release in history:
+            if release['draft'] or not release['tag_name'].startswith('client-v'):
+                continue
+            manifests = [asset for asset in self.release_assets(release) if asset['name'] == 'RELEASE-MANIFEST.json']
+            if len(manifests) != 1:
+                raise ValueError('Published Client release is missing its unique manifest')
+            path = Path(tempfile.mkdtemp(prefix='android-history-', dir=self.work)) / 'manifest.json'
+            self.api.download(self.prefix + f'/releases/assets/{manifests[0]["id"]}', path)
+            manifest = json.loads(path.read_text())
+            if manifest.get('track') != 'client' or release['tag_name'] != 'client-v' + manifest.get('version', ''):
+                raise ValueError('Published Client manifest identity mismatch')
+            previous = manifest.get('android_version_code')
+            # Published Client releases before the companion have no APK counter.
+            if previous is not None and (type(previous) is not int or not 1 <= previous <= 2147483647 or
+                    versions['client']['android_version_code'] <= previous):
+                raise ValueError('Increase client.android_version_code beyond every published APK, including prereleases')
 
     def validate_plan(self, plan):
         if (plan['schema_version'] != 1 or plan['repository'] != self.api.repository
@@ -291,17 +311,21 @@ class Publisher:
     def publish_directory(self, plan, track, directory):
         commit, versions = plan['commit'], plan['versions']
         self.validate_plan(plan)
-        info = verify_candidate(directory, track, versions, commit)
+        info = verify_candidate(directory, track, versions, commit, require_signed=True if track == 'client' else None)
         self.check_clean(info)
         tag, version = plan['tracks'][track]['tag'], versions[track]['version']
         release = self.release(tag)
         tagged = self.checked_tag(tag, commit) if release is not None else self.tag_commit(tag)
         state = release_state(release, tagged, commit, version)
         check_advancement(track, version, self.api.pages(self.prefix + '/releases'), complete=state == 'complete')
+        if track == 'client' and state != 'complete':
+            self.check_android_advancement(versions, self.api.pages(self.prefix + '/releases'))
         if state == 'complete':
             self.download_release(release, track, versions, commit)
             self.promote_suite_latest(plan, track, release)
             return 'already complete'
+        if track == 'client' and info['android_signing']['candidate_manifest_sha256'] != plan['tracks'][track]['manifest_sha256']:
+            raise ValueError('Signed APK is not bound to the candidate frozen by preflight')
         if tagged is None:
             self.guard(commit)
             observed_write(lambda: self.api.call(self.prefix + '/git/refs', 'POST',

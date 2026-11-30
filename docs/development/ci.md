@@ -66,7 +66,7 @@ development version and target; manifests include each binary's actual track ver
 | `development-kausway-...-<target>-run...-attempt...` | Suite/component `.tar.gz` archives, notices, manifests and checksums |
 | `android-sdk-development-...` | AAR/POM, native libraries, sample APK and provenance; uploaded before emulator testing |
 | `android-companion-development-...` | Phone/TV companion debug APK, checksums, notices and provenance; uploaded before emulator testing |
-| `kausway-android-sdk-...` | SDK candidate files uploaded only after emulator success |
+| `kausway-android-sdk-...` | SDK files, unsigned release companion APK and usage guide, uploaded only after phone/TV emulator success |
 | `development-jellyfin-plugin-...` | Plugin ZIP, checksum inventory and provenance |
 | `development-suite-image-amd64-...` / `arm64-...` | Tested Docker image archive, checksum and provenance |
 | `validation-summary-...` | Aggregate validation evidence |

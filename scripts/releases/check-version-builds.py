@@ -14,14 +14,14 @@ def main():
         root = Path(temporary)
         shutil.copytree(ROOT / 'rust', root / 'rust', ignore=shutil.ignore_patterns('target'))
         shutil.copytree(ROOT / 'scripts/releases', root / 'scripts/releases', ignore=shutil.ignore_patterns('__pycache__'))
-        for relative in ['releases.toml', 'sdks/android/release-version.properties',
+        for relative in ['releases.toml', 'sdks/android/release-version.properties', 'apps/android-client/release-version.properties',
                          'integrations/jellyfin/meta.json', 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']:
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)
         # Fixture identity is intentional and independent of current release versions.
         (root / 'releases.toml').write_text('schema_version=1\n[suite]\nversion="0.51.0-rc.1"\n'
-                                           '[client]\nversion="0.62.0"\n[container]\n'
+                                           '[client]\nversion="0.62.0"\nandroid_version_code=1\n[container]\n'
                                            'version="0.13.0"\nsuite_version="0.4.0"\n')
         for path, text in planned_updates(root).items():
             path.write_text(text)

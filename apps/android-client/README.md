@@ -1,14 +1,36 @@
-# Kausway companion development APK
+# Kausway Android companion (sideload APK)
 
-One development APK for Android phones and Android TV/Google TV, API 24+.
+One universal APK for Android phones and Android TV/Google TV, API 24+.
 It contains ARM64, ARMv7 and x86-64 native libraries and consumes the separately
 built Kausway Android AAR. No terminal or embedded media player is needed.
 
-Download `android-companion-development-...` from Build Validation, extract the
-Actions ZIP, verify `SHA256SUMS` and install the APK on the device where the browser
-or media application will run. This is a debug-signed development build. Signing
-keys may differ between CI runs; updates can require uninstalling the old debug
-build, which removes its local pairing. It is not yet a signed Client release asset.
+## Install and update
+
+Open the newest appropriate **Client** release on
+[GitHub Releases](https://github.com/Xaque8787/Kausway/releases) and download
+`kausway-companion-<client-version>-android-universal.apk` and its adjacent
+`.sha256` file. Verify the checksum, copy the APK to the device where the browser
+or media application will run, and open it to install. Allow installation from
+that file manager/browser when Android asks. On TV, transfer it with your preferred
+file manager or use `adb install /path/to/companion.apk` from a connected computer.
+No app store or store account is needed. Client releases predating the companion
+do not contain an APK; CI development downloads remain available below.
+
+Install subsequent published APKs over the existing app (or `adb install -r ...`)
+to retain settings, identity and pairing. Published updates use the same application
+ID and signing certificate, with an increasing Android version code. Stop the
+connection before updating, then reopen the app and reconnect with a blank invitation.
+Do not uninstall to perform an ordinary update; uninstalling deletes local pairing.
+
+For development, download `android-companion-development-...` from Build Validation,
+extract the Actions ZIP and verify `SHA256SUMS`. Development APKs use a separate
+`.debug` application ID and can coexist with the release app. Signing keys may
+differ between CI runs; replacing a debug build can require uninstalling it.
+The first installation of the release app requires its own pairing; debug state
+is not transferred automatically. Unsigned release-candidate APKs are for
+publication tooling and cannot be installed directly.
+
+## Connect
 
 Create an invitation on your running host. Enter its full URL, or generate a short
 code and wait for publication acknowledgment. Choose a free local port (default
@@ -29,7 +51,7 @@ in the app or connection notification to shut down while retaining pairing.
 Forget pairing removes the saved host; it does not revoke the device on the host.
 The invitation is not saved in settings or logged.
 
-This development service uses Android's `specialUse` foreground-service type for
+The service uses Android's `specialUse` foreground-service type for
 a user-started local gateway, with an explicit subtype description. It is not a
 media-playback service and does not use data-sync service timeouts as a substitute
 for its lifecycle. It starts from user interaction and does not restart on boot
@@ -51,9 +73,14 @@ From the repository root, build the AAR first, then the consumer APK:
 bash scripts/android/build-aar.sh
 cd sdks/android
 ./gradlew :companion:assembleDebug :companion:assembleDebugAndroidTest :companion:lintDebug
+./gradlew :companion:assembleRelease :companion:lintRelease
 ```
 
 APK: `apps/android-client/build/outputs/apk/debug/companion-debug.apk`.
+The release task produces `apps/android-client/build/outputs/apk/release/companion-release-unsigned.apk`.
+It reads the Client version from the SDK's synchronized properties and Android
+`versionCode` from this app's `release-version.properties`, both sourced from
+`releases.toml`. It bundles project/dependency notices and the exact AAR native bytes.
 With the usual native debug host built and an Android emulator booted,
 `bash scripts/android/emulator-e2e.sh` runs protected SDK regression tests, root-URL
 SDK tests, D-pad focus tests and a companion test that launches a separate test
@@ -71,5 +98,10 @@ network metadata is retained under `dist/android-emulator-diagnostics/<mode>/`
 in the test-results artifact. Before claiming
 device support is fully accepted, test real stock applications, notification
 denial, device power management, network transitions and long playback.
-Durable release signing, upgrade tests and final Client release publication follow
-that acceptance; existing published release inventories remain unchanged here.
+Normal CI also verifies the unsigned release APK and performs repeatable signing
+with a disposable test key. The manual main-branch Client publisher signs the
+verified candidate with the maintainer's persistent key, checks its certificate,
+and publishes final checksums/signing provenance without rebuilding the app.
+See the [manual publication guide](https://github.com/Xaque8787/Kausway/blob/main/docs/development/publishing.md).
+Fresh release installation and an update retaining pairing belong in the manual
+acceptance checklist, along with real-device background operation and playback.

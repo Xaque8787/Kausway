@@ -17,6 +17,7 @@ from layout import SUITE, TARGETS, archive_name, assets, groups
 from packages import (assemble, binary_tools, digest, verify_candidate, verify_container_descriptor,
                       verify_inventory)
 from versions import ROOT, plugin_version
+from android_apk import PACKAGE_ID, apk_name
 
 
 def jar(entries):
@@ -25,6 +26,62 @@ def jar(entries):
         for name in entries:
             output.writestr(name, b'fixture')
     return buffer.getvalue()
+
+
+def apk_manifest(version='0.6.0', code=1, package=PACKAGE_ID, debug=False):
+    """Minimal binary XML fixture; no code in fixture APKs is executed."""
+    android = 'http://schemas.android.com/apk/res/android'
+    nodes = [('manifest', {('', 'package'): package, (android, 'versionName'): version, (android, 'versionCode'): code}),
+             ('uses-sdk', {(android, 'minSdkVersion'): 24, (android, 'targetSdkVersion'): 35}),
+             ('application', {(android, 'debuggable'): debug})]
+    strings = []
+    for tag, attrs in nodes:
+        for value in [tag, *[s for (ns, key), v in attrs.items() for s in [ns, key, v] if isinstance(s, str)]]:
+            if value not in strings:
+                strings.append(value)
+    encoded, offsets = b'', []
+    for value in strings:
+        data = value.encode()
+        offsets.append(len(encoded))
+        encoded += bytes([len(value), len(data)]) + data + b'\0'
+    encoded += b'\0' * (-len(encoded) % 4)
+    start = 28 + 4 * len(strings)
+    pool = struct.pack('<HHIIIIII', 1, 28, start + len(encoded), len(strings), 0, 0x100, start, 0)
+    pool += struct.pack('<' + 'I' * len(offsets), *offsets) + encoded
+    elements = b''
+    for tag, attrs in nodes:
+        attributes = b''
+        for (ns, key), value in attrs.items():
+            kind = 0x12 if type(value) is bool else 0x10 if type(value) is int else 3
+            raw = strings.index(value) if kind == 3 else 0xffffffff
+            attributes += struct.pack('<IIIHBBI', strings.index(ns) if ns else 0xffffffff,
+                                      strings.index(key), raw, 8, 0, kind, raw if kind == 3 else int(value))
+        elements += struct.pack('<HHIII', 0x102, 16, 36 + len(attributes), 1, 0xffffffff)
+        elements += struct.pack('<IIHHHHHH', 0xffffffff, strings.index(tag), 20, 20, len(attrs), 0, 0, 0) + attributes
+    return struct.pack('<HHI', 3, 8, 8 + len(pool) + len(elements)) + pool + elements
+
+
+def fake_signed_client(directory, release):
+    """Insert structurally valid test signatures; tests mock only crypto verification."""
+    from packages import write_inventory
+    info = json.loads((directory / 'RELEASE-MANIFEST.json').read_text())
+    path = directory / apk_name(release)
+    unsigned, manifest = digest(path), digest(directory / 'RELEASE-MANIFEST.json')
+    data = path.read_bytes()
+    end = data.rfind(b'PK\x05\x06')
+    central = struct.unpack_from('<I', data, end + 16)[0]
+    entries = b''.join(struct.pack('<QI', 11, i) + b'fixture' for i in [0x7109871a, 0xf05368c0])
+    size = len(entries) + 24
+    block = struct.pack('<Q', size) + entries + struct.pack('<Q', size) + b'APK Sig Block 42'
+    changed = bytearray(data[:central] + block + data[central:])
+    struct.pack_into('<I', changed, end + len(block) + 16, central + len(block))
+    path.write_bytes(changed)
+    for p in directory.iterdir():
+        if p.name not in assets('client', release):
+            p.unlink()
+    write_inventory(directory, 'client', release, info['commit'], info['sources'],
+                    {'certificate_sha256': 'e' * 64, 'unsigned_apk_sha256': unsigned,
+                     'candidate_manifest_sha256': manifest, 'key_algorithm': 'RSA'})
 
 
 def elf(target):
@@ -49,7 +106,7 @@ class PackageTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.inputs = self.root / 'inputs'
         self.inputs.mkdir()
-        self.release = {'schema_version': 1, 'suite': {'version': '0.5.0'}, 'client': {'version': '0.6.0'},
+        self.release = {'schema_version': 1, 'suite': {'version': '0.5.0'}, 'client': {'version': '0.6.0', 'android_version_code': 1},
                         'container': {'version': '0.2.0', 'suite_version': '0.5.0'}}
         self.sha = 'a' * 40
         self.ci = {'commit': self.sha, 'repository': os.environ.get('GITHUB_REPOSITORY'),
@@ -105,7 +162,7 @@ class PackageTests(unittest.TestCase):
                 output.writestr(f'jni/{abi}/libkausway_client.so', b'fixture')
             output.writestr('AndroidManifest.xml', b'fixture')
             output.writestr('classes.jar', jar([f'io/github/xaque8787/kausway/{name}.class' for name in
-                                              ['KauswayClient', 'NativeBridge', 'ConnectionStatus', 'KauswayConfig']]))
+                                              ['KauswayClient', 'NativeBridge', 'ConnectionStatus', 'KauswayConfig', 'ProxyOptions']]))
             output.writestr('libs/rustls-platform-verifier.jar', jar(['org/rustls/platformverifier/CertificateVerifier.class']))
         (sdk / (base + '.pom')).write_text(f'<project><groupId>io.github.xaque8787</groupId>'
                                          f'<artifactId>kausway-client-android</artifactId><packaging>aar</packaging>'
@@ -121,11 +178,19 @@ class PackageTests(unittest.TestCase):
         with tarfile.open(sdk / (base + '-notices.tar.gz'), 'w:gz') as output:
             output.add(notices, arcname='notices')
         (sdk / (base + '-README.md')).write_text('fixture SDK guide')
+        with zipfile.ZipFile(sdk / apk_name(self.release), 'w') as output:
+            output.writestr('AndroidManifest.xml', apk_manifest(self.release['client']['version'], self.release['client']['android_version_code']))
+            output.writestr('classes.dex', b'fixture')
+            for abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']:
+                output.writestr(f'lib/{abi}/libkausway_client.so', b'fixture')
+            for name in ['LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-NOTICES.tgz']:
+                output.writestr('assets/kausway/' + name, b'fixture')
+        (sdk / f'kausway-companion-{self.release["client"]["version"]}-README.md').write_text('fixture companion guide')
         self.generic(sdk, 'android-sdk')
 
     def test_expected_assets_are_independent_and_prerelease_plugin_is_excluded(self):
         self.assertEqual(len(assets('suite', self.release)), 11)
-        self.assertEqual(len(assets('client', self.release)), 9)
+        self.assertEqual(len(assets('client', self.release)), 11)
         self.assertTrue(all('test-client' not in name for name in assets('suite', self.release)))
         self.release['suite']['version'] = '0.5.0-rc.1'
         self.assertEqual(len(assets('suite', self.release)), 10)
@@ -184,6 +249,16 @@ class PackageTests(unittest.TestCase):
         self.generic(sdk, 'android-sdk')
         with self.assertRaises(ValueError):
             assemble(self.inputs, self.root / 'wrong-sdk', 'client', self.release, self.sha, '11', 1)
+
+    def test_unsigned_candidates_cannot_be_published_and_signed_payloads_cannot_be_ci_candidates(self):
+        self.fixtures()
+        output = self.root / 'client'
+        assemble(self.inputs, output, 'client', self.release, self.sha, '11', 1)
+        with self.assertRaisesRegex(ValueError, 'requires a signed'):
+            verify_candidate(output, 'client', self.release, require_signed=True)
+        fake_signed_client(output, self.release)
+        with self.assertRaisesRegex(ValueError, 'must not contain a signed'):
+            verify_candidate(output, 'client', self.release, require_signed=False)
 
     def test_release_inventory_rejects_extras_missing_files_and_modified_payloads(self):
         self.fixtures()

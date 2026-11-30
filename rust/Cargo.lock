@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-client"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -1697,7 +1697,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-client-android"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "jni 0.21.1",
  "jni 0.22.4",

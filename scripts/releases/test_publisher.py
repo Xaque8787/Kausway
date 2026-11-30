@@ -228,6 +228,9 @@ class PublisherTests(unittest.TestCase):
         sync = patch('publisher.planned_updates', return_value=[])
         sync.start()
         self.addCleanup(sync.stop)
+        crypto = patch('packages.verify_signature')
+        crypto.start()
+        self.addCleanup(crypto.stop)
 
     def plan(self):
         return self.publisher.preflight(SHA, ['suite'])
@@ -263,6 +266,7 @@ class PublisherTests(unittest.TestCase):
         self.api.add_artifact(f'release-candidate-client-{SHA}-run11-attempt1',
                               {path.name: path.read_bytes() for path in client.iterdir()})
         plan = self.publisher.preflight(SHA, ['suite', 'client'])
+        test_packages.fake_signed_client(client, self.versions)
         self.api.hide_drafts_by_tag = True
         original = self.api.pages
         def pages(path, key=None):
@@ -478,6 +482,7 @@ class PublisherTests(unittest.TestCase):
         self.api.add_artifact(f'release-candidate-client-{SHA}-run11-attempt1',
                               {path.name: path.read_bytes() for path in client.iterdir()})
         plan = self.publisher.preflight(SHA, ['suite', 'client'])
+        test_packages.fake_signed_client(client, self.versions)
         self.publisher.publish_directory(plan, 'suite', self.directory)
         self.api.fail_upload = len(self.api.uploads) + 1
         with self.assertRaises(APIError):
@@ -490,6 +495,58 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.api.releases['suite-v0.5.0']['assets'], suite_assets)
         self.assertFalse(self.api.releases['client-v0.6.0']['draft'])
         self.assertEqual(self.api.latest['tag_name'], 'suite-v0.5.0')
+
+    def test_unsigned_client_stops_before_any_remote_writes(self):
+        client = self.root / 'unsigned-client'
+        assemble(self.inputs, client, 'client', self.versions, SHA, '11', 1)
+        self.api.add_artifact(f'release-candidate-client-{SHA}-run11-attempt1',
+                              {path.name: path.read_bytes() for path in client.iterdir()})
+        plan = self.publisher.preflight(SHA, ['client'])
+        with self.assertRaisesRegex(ValueError, 'requires a signed'):
+            self.publisher.publish_directory(plan, 'client', client)
+        self.assertFalse(self.api.writes)
+
+    def test_signed_client_must_reference_preflight_candidate(self):
+        client = self.root / 'client'
+        assemble(self.inputs, client, 'client', self.versions, SHA, '11', 1)
+        self.api.add_artifact(f'release-candidate-client-{SHA}-run11-attempt1',
+                              {path.name: path.read_bytes() for path in client.iterdir()})
+        plan = self.publisher.preflight(SHA, ['client'])
+        test_packages.fake_signed_client(client, self.versions)
+        wrong = copy.deepcopy(plan)
+        wrong['tracks']['client']['manifest_sha256'] = 'f' * 64
+        with self.assertRaisesRegex(ValueError, 'candidate frozen by preflight'):
+            self.publisher.publish_directory(wrong, 'client', client)
+        self.assertFalse(self.api.writes)
+
+    def test_android_counter_must_advance_beyond_published_prereleases(self):
+        client = self.root / 'client'
+        assemble(self.inputs, client, 'client', self.versions, SHA, '11', 1)
+        self.api.add_artifact(f'release-candidate-client-{SHA}-run11-attempt1',
+                              {path.name: path.read_bytes() for path in client.iterdir()})
+        plan = self.publisher.preflight(SHA, ['client'])
+        test_packages.fake_signed_client(client, self.versions)
+        self.publisher.publish_directory(plan, 'client', client)
+        for previous in [None, 1, 7]:
+            release = self.api.releases['client-v0.6.0']
+            release['tag_name'] = 'client-v0.6.0-rc.1'
+            release['prerelease'] = True
+            asset = next(a for a in release['assets'] if a['name'] == 'RELEASE-MANIFEST.json')
+            key = self.api.prefix + f'/releases/assets/{asset["id"]}'
+            manifest = json.loads(self.api.payloads[key])
+            manifest['version'] = '0.6.0-rc.1'
+            if previous is None:
+                manifest.pop('android_version_code', None)
+            else:
+                manifest['android_version_code'] = previous
+            self.api.payloads[key] = json.dumps(manifest).encode()
+            versions = copy.deepcopy(self.versions)
+            versions['client']['version'] = '0.7.0'
+            if previous is not None:
+                with self.assertRaisesRegex(ValueError, 'android_version_code'):
+                    self.publisher.check_android_advancement(versions, self.api.pages(self.api.prefix + '/releases'))
+                versions['client']['android_version_code'] = previous + 1
+            self.publisher.check_android_advancement(versions, self.api.pages(self.api.prefix + '/releases'))
 
     def test_conflicting_draft_asset_and_tag_fail_without_overwrite(self):
         plan = self.plan()

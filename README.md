@@ -27,7 +27,7 @@ Then [connect a client](#connect-a-client) on the device that will access it.
 ## Download published binaries
 
 - **Suite or individual manager/host/admin:** open the [latest suite release](https://github.com/Xaque8787/Kausway/releases/latest).
-- **CLI client or Android SDK:** open [Releases](https://github.com/Xaque8787/Kausway/releases) and choose the newest stable **Client** release. These downloads are separate from the suite.
+- **Client CLI, Android SDK or companion APK:** open [Releases](https://github.com/Xaque8787/Kausway/releases) and choose the newest stable **Client** release. These downloads are separate from the suite. Client releases predating the companion have no APK; development builds remain available from CI.
 - **Container:** use `ghcr.io/xaque8787/kausway:latest`; Docker chooses AMD64 or ARM64 automatically.
 
 Choose archives for the computer running each executable and verify their adjacent
@@ -127,6 +127,12 @@ stable container releases, independently of GitHub's latest suite release.
 
 ## Connect a client
 
+On Android phones or TV, the [companion APK](apps/android-client/README.md) provides
+pairing and a background local proxy for your browser or stock media app. Sideload
+the universal APK from a Client release, enter an invitation URL or short code,
+choose a local port, and select Connect. Use its displayed `http://127.0.0.1:<port>/`
+address in the other app on that same device. No app store account is required.
+
 Start the host, then create an invitation in admin or with `kausway-host invite`.
 On the client device, extract the CLI archive from a published **Client** release:
 
@@ -149,7 +155,7 @@ own username/password.
 - [Android/Termux walkthrough](docs/android/storage.md#termux-client-test): select the phone's binary and keep its data in private storage.
 - [End-to-end CLI walkthrough](docs/getting-started/local-testing.md): test with a simple HTTP server, fetch files and use the proxy.
 - [Android SDK integration](docs/android/README.md): embed the client engine directly in an app instead of running the CLI.
-- [Android companion development app](apps/android-client/README.md): phone/TV UI and a service-owned local proxy for other applications; currently available as CI development artifacts.
+- [Android companion app](apps/android-client/README.md): sideload installation, updates, phone/TV controls and background operation; CI development APKs are also available.
 
 ## More documentation
 

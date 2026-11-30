@@ -22,6 +22,12 @@ Existing `v0.4.0` releases and their tags/assets are preserved.
 5. In **Actions → Publish release → Run workflow**, select `main`, choose suite,
    client, container, or any combination, then dispatch. Select at least one.
 
+Client publication includes a signed sideload companion APK. Configure the Android
+signing secrets and certificate variable before publishing it. Increase
+`client.android_version_code` for every Client release, including prereleases.
+Ordinary validation builds unsigned release candidates and debug APKs without
+release signing secrets; a manifest declaration alone does not publish the APK.
+
 The workflow must first exist on the default branch for GitHub to expose the
 manual launcher. Do not run the retired Binaries/container publishers from an old
 commit or branch. They are removed from the current workflow model.
@@ -66,12 +72,15 @@ Local dirty-source overrides are forbidden in Actions.
 | Selection | Published identity | Contents |
 | --- | --- | --- |
 | Suite | `suite-v<version>` GitHub Release/tag | One release page for every supported CPU; Linux combined suite and standalone manager/host/admin archives, Android standalone host archives, stable-only Jellyfin plugin |
-| Client | `client-v<version>` GitHub Release/tag | CLI archives for supported CPUs and Android SDK AAR/POM/sources/notices/README |
+| Client | `client-v<version>` GitHub Release/tag | CLI archives, Android SDK AAR/POM/sources/notices/README, universal signed companion APK and its usage guide |
 | Container | `container-v<version>` GitHub Release/tag | Checked container descriptor recording source, selected suite and registry digests; GHCR image/index |
 
 Each GitHub Release includes adjacent checksums, `SHA256SUMS` and
 `RELEASE-MANIFEST.json`. Suite/client publication promotes the exact verified
-candidate files from the successful main run, without rebuilding them. A page
+candidate files from the successful main run, without rebuilding them. Client
+publication signs the unsigned APK candidate, verifies its certificate and unchanged
+contents, and regenerates its final manifest/checksums; the signing provenance
+retains the original unsigned APK and candidate manifest hashes. A page
 contains all architectures; architecture is an asset selection, not a separate
 release. See [complete asset policy](release-packaging.md).
 

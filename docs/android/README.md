@@ -1,5 +1,9 @@
 # Kausway Android SDK
 
+For a ready-to-install phone/TV client, see the [sideload companion APK](../../apps/android-client/README.md).
+It shares the Client release with this SDK and provides a background root-URL proxy
+for other local applications. Embedded consumers can continue using protected URLs.
+
 The SDK accepts short codes as well as invitation URLs. See [short-code pairing](../operations/short-code-pairing.md) for version requirements, discovery configuration, progress and cancellation.
 
 Transport for existing Android HTTP clients and players. The SDK pairs with the

@@ -1,0 +1,7 @@
+Kausway Android companion
+Copyright Kausway contributors. MIT OR Apache-2.0; see the included license texts.
+
+The application includes Kotlin standard libraries (https://github.com/JetBrains/kotlin)
+and kotlinx.coroutines (https://github.com/Kotlin/kotlinx.coroutines), both licensed
+under Apache-2.0. Rust client dependencies, including rustls-platform-verifier,
+and their license texts are listed in THIRD-PARTY-NOTICES.tgz.

@@ -19,7 +19,7 @@ class VersionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         paths = ['releases.toml', 'scripts/releases/components.toml', 'rust/Cargo.toml', 'rust/Cargo.lock',
-                 'sdks/android/release-version.properties', 'integrations/jellyfin/meta.json',
+                 'sdks/android/release-version.properties', 'apps/android-client/release-version.properties', 'integrations/jellyfin/meta.json',
                  'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']
         paths += [str(path.relative_to(ROOT)) for path in (ROOT / 'rust/crates').glob('*/Cargo.toml')]
         for relative in paths:
@@ -30,7 +30,7 @@ class VersionTests(unittest.TestCase):
         # real change when the repository itself reaches one of their versions.
         (self.root / 'releases.toml').write_text(
             'schema_version = 1\n[suite]\nversion = "0.4.0"\n'
-            '[client]\nversion = "0.4.0"\n[container]\n'
+            '[client]\nversion = "0.4.0"\nandroid_version_code = 1\n[container]\n'
             'version = "0.1.0"\nsuite_version = "0.4.0"\n')
         for path, text in planned_updates(self.root).items():
             path.write_text(text)
@@ -104,6 +104,22 @@ class VersionTests(unittest.TestCase):
         self.bump('container', '0.2.0')
         self.bump('container', '0.3.0', 'suite_version')
         self.assertFalse(planned_updates(self.root))
+
+    def test_android_counter_sync_is_independent_of_suite_and_semver(self):
+        manifest = self.root / 'releases.toml'
+        manifest.write_text(manifest.read_text().replace('android_version_code = 1', 'android_version_code = 7'))
+        changes = self.sync()
+        self.assertEqual(set(changes), {self.root / 'apps/android-client/release-version.properties'})
+        self.assertIn('versionCode=7', next(iter(changes.values())))
+        self.assertEqual(load_release(self.root)['client']['version'], '0.4.0')
+
+    def test_android_counter_rejects_nonpositive_noninteger_or_overflow(self):
+        manifest = self.root / 'releases.toml'
+        original = manifest.read_text()
+        for value in ['0', '-1', '2147483648', 'true', '1.5', '"2"']:
+            manifest.write_text(original.replace('android_version_code = 1', f'android_version_code = {value}'))
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                load_release(self.root)
 
     def test_third_party_lock_entries_unchanged(self):
         def external():

@@ -26,11 +26,15 @@ def load_release(root=ROOT):
     if set(data) != {'schema_version', *TRACKS} or data['schema_version'] != 1:
         raise ValueError('Unknown or missing release tracks/schema')
     for track in TRACKS:
-        expected = {'version', 'suite_version'} if track == 'container' else {'version'}
+        expected = {'version', 'suite_version'} if track == 'container' else (
+            {'version', 'android_version_code'} if track == 'client' else {'version'})
         if set(data[track]) != expected:
             raise ValueError(f'Unknown or missing fields in release track {track}')
         parse_version(data[track]['version'])
     parse_version(data['container']['suite_version'])
+    code = data['client']['android_version_code']
+    if type(code) is not int or not 1 <= code <= 2147483647:
+        raise ValueError('client.android_version_code must be an integer in 1..2147483647')
     # The selected suite can be an older published release; do not force equality.
     return data
 
@@ -59,7 +63,7 @@ def inside(root, relative):
 
 def registration(root=ROOT):
     registry = tomllib.loads((root / 'scripts/releases/components.toml').read_text())
-    if set(registry) != {'schema_version', 'rust_packages', 'binaries', 'jellyfin', 'sdk_versions'} or registry['schema_version'] != 1:
+    if set(registry) != {'schema_version', 'rust_packages', 'binaries', 'jellyfin', 'sdk_versions', 'android_companion'} or registry['schema_version'] != 1:
         raise ValueError('Unknown or missing component registration fields/schema')
     for group in ['rust_packages', 'binaries']:
         if not registry[group] or any(track not in ('suite', 'client') for track in registry[group].values()):
@@ -87,6 +91,10 @@ def registration(root=ROOT):
         inside(root, sdk['path'])
     if 'android' not in names:
         raise ValueError('Missing Android SDK registration')
+    app = registry['android_companion']
+    if set(app) != {'path', 'key'} or app['key'] != 'versionCode':
+        raise ValueError('Invalid Android companion version registration')
+    inside(root, app['path'])
     return registry
 
 
@@ -209,4 +217,8 @@ def planned_updates(root=ROOT, scope='all'):
             edit(sdk['path'], lambda text, sdk=sdk: replace_one(
                 text, rf'^{re.escape(sdk["key"])}=[^\n]*$',
                 lambda _: f'{sdk["key"]}={release["client"]["version"]}', sdk['name']))
+        app = registry['android_companion']
+        edit(app['path'], lambda text: replace_one(
+            text, rf'^{re.escape(app["key"])}=[^\n]*$',
+            lambda _: f'{app["key"]}={release["client"]["android_version_code"]}', 'Android versionCode'))
     return updates

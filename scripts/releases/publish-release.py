@@ -204,6 +204,8 @@ def main():
         summary(f'Pinned main commit `{plan["commit"]}`; validated run {plan["validation"]["id"]}, attempt {plan["validation"]["attempt"]}.')
         for track, item in plan['tracks'].items():
             summary(f'{track} {item["version"]}: {item["state"]}')
+        if 'client' in selected:
+            summary(f'Companion APK Android versionCode: {plan["versions"]["client"]["android_version_code"]}.')
         return
     plan = json.loads(args.plan.read_text())
     run = publisher.validate_plan(plan)
@@ -218,6 +220,9 @@ def main():
             if frozen is None:
                 raise ValueError('A completed release disappeared; do not recreate automatically')
             directory, _ = publisher.candidate(run, args.track, plan['versions'], plan['commit'], frozen)
+            if args.track == 'client':
+                from packages import sign_client_candidate
+                directory = sign_client_candidate(directory, args.work / 'signed-client', plan['versions'], os.environ)
         summary(f'{args.track}: {publisher.publish_directory(plan, args.track, directory)}')
     else:
         if 'container' not in plan['tracks']:

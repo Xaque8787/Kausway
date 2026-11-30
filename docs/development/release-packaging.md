@@ -11,7 +11,7 @@ from `releases.toml`. Packaging does not bump or synchronize versions implicitly
 | Track | Required payloads |
 | --- | --- |
 | Suite | Linux AMD64/ARM64 suite + individual manager/host/admin archives; Android ARM64/ARMv7 host archives; stable-only Jellyfin ZIP |
-| Client | CLI archives for all four targets; Android AAR, POM, sources JAR, notices archive and README |
+| Client | CLI archives for all four targets; Android AAR, POM, sources JAR, notices archive and README; universal companion APK and usage guide |
 | Container | Image descriptor recording index/platform digests, tags, selected suite and source identities; produced by the manual publisher |
 
 Suite archives/images contain only `kausway`, `kausway-host`, and `kausway-admin`.
@@ -43,11 +43,18 @@ Each candidate contains exactly its required payloads, adjacent `.sha256` files,
 `RELEASE-MANIFEST.json` (track/version/source/provenance/hashes/sizes), and
 `SHA256SUMS` covering payloads, sidecars and manifest. Verification checks payload
 structure and static linkage as well as integrity. Source identity relies on trusted
-CI/release retrieval; this does not introduce cryptographic signing.
+CI/release retrieval. The companion APK additionally receives an Android signature
+during manual publication; other archives retain their existing checksum policy.
 
 Release filenames omit the development suffix. `release_candidate` and manifest
 `state: candidate` describe preparation, not remote publication status. The same
-bytes can be promoted unchanged; a published release page establishes publication.
+bytes can be promoted unchanged except for the Client APK signing transformation.
+CI candidates contain an unsigned release APK. Publication aligns/signs that exact
+APK, verifies identical ZIP-entry contents and a pinned certificate, and records the
+candidate/unsigned APK hashes alongside final signed checksums. The verifier checks
+package ID, versionName/versionCode, release flags, three ABIs and byte-for-byte
+equality with the AAR native libraries. The APK embeds project/dependency notices.
+A published release page establishes publication.
 
 For local assembly, extract all four binary artifact ZIPs plus the validated SDK
 and plugin artifacts into separate subdirectories of one input folder:
