@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/netdev-0.46.3"]
+exclude = ["vendor/netdev-0.46.3", "vendor/netwatch-0.19.3"]
 members = [
     "crates/kausway-config",
     "crates/kausway-manager",
@@ -55,3 +55,5 @@ kausway-rendezvous = { path = "crates/kausway-rendezvous" }
 # netdev uses a macOS-only libc type on iOS. Keep the pinned upstream code plus
 # a Darwin ABI compatibility definition; see the bundled patch notice.
 netdev = { path = "vendor/netdev-0.46.3" }
+# Backport the upstream iOS routing-constant fix without upgrading Iroh/netwatch.
+netwatch = { path = "vendor/netwatch-0.19.3" }

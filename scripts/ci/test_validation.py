@@ -87,14 +87,18 @@ class ValidationTests(unittest.TestCase):
 
     def test_vendored_dependency_keeps_its_license_and_modification_notice(self):
         vendor = ROOT / 'rust/vendor/netdev-0.46.3'
+        netwatch = ROOT / 'rust/vendor/netwatch-0.19.3'
         metadata = {'packages': [
             {'id': 'client', 'name': 'kausway-client-ffi', 'source': None,
              'manifest_path': str(ROOT / 'rust/crates/kausway-client-ffi/Cargo.toml')},
             {'id': 'netdev', 'name': 'netdev', 'version': '0.46.3', 'source': None,
              'manifest_path': str(vendor / 'Cargo.toml'), 'license': 'MIT'},
+            {'id': 'netwatch', 'name': 'netwatch', 'version': '0.19.3', 'source': None,
+             'manifest_path': str(netwatch / 'Cargo.toml'), 'license': 'MIT OR Apache-2.0'},
         ], 'resolve': {'nodes': [
-            {'id': 'client', 'deps': [{'pkg': 'netdev', 'dep_kinds': [{'kind': None}]}]},
+            {'id': 'client', 'deps': [{'pkg': name, 'dep_kinds': [{'kind': None}]} for name in ['netdev', 'netwatch']]},
             {'id': 'netdev', 'deps': []},
+            {'id': 'netwatch', 'deps': []},
         ]}}
         notices = runpy.run_path(str(ROOT / 'scripts/packaging/package-development.py'))['notices']
         with tempfile.TemporaryDirectory() as temporary:
@@ -103,7 +107,10 @@ class ValidationTests(unittest.TestCase):
             bundled = output / 'third-party/netdev-0.46.3'
             self.assertEqual((bundled / 'LICENSE').read_bytes(), (vendor / 'LICENSE').read_bytes())
             self.assertEqual((bundled / 'NOTICE.kausway.md').read_bytes(), (vendor / 'NOTICE.kausway.md').read_bytes())
-            self.assertEqual([p['name'] for p in json.loads((output / 'THIRD-PARTY.json').read_text())], ['netdev'])
+            watch_bundle = output / 'third-party/netwatch-0.19.3'
+            for name in ['LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE.kausway.md']:
+                self.assertEqual((watch_bundle / name).read_bytes(), (netwatch / name).read_bytes())
+            self.assertEqual([p['name'] for p in json.loads((output / 'THIRD-PARTY.json').read_text())], ['netdev', 'netwatch'])
 
     def test_container_accepts_only_matching_run_artifact(self):
         artifact = {'commit': self.sha, 'target': 'x86_64-unknown-linux-musl', 'component': 'suite',
