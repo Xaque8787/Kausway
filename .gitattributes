@@ -1,0 +1,2 @@
+# Preserve vendored upstream files verbatim, including Markdown hard line breaks.
+/rust/vendor/** -whitespace

@@ -96,7 +96,12 @@ def notices(metadata, platform, destination, roots=None, additional_fallbacks=No
         pending += [d['pkg'] for d in nodes[key]['deps'] if any(k['kind'] != 'dev' for k in d['dep_kinds'])]
     inventory = []
     identities = set()
-    for package in sorted((packages[key] for key in seen if packages[key]['source']), key=lambda p: (p['name'], p['version'])):
+    def third_party(package):
+        # Patched dependency sources have source=None just like our own crates.
+        # They still require their upstream license and local modification notice.
+        return package['source'] or Path(package['manifest_path']).resolve().is_relative_to(ROOT / 'rust/vendor')
+
+    for package in sorted((packages[key] for key in seen if third_party(packages[key])), key=lambda p: (p['name'], p['version'])):
         identity = (package['name'], package['version'])
         if identity in identities:
             raise ValueError('Duplicate dependency name/version from different sources')

@@ -12,6 +12,7 @@ The exact toolchain and dependency pins below support reproducible source builds
 | Rust toolchain | `1.99.1` | `rust/rust-toolchain.toml`, CI, Dockerfile | Current stable at time of writing. Builds are reproducible with one compiler. |
 | Rust MSRV | `1.91` | `rust-version` in `rust/Cargo.toml`, CI `msrv` job | Iroh 1.4.1 needs edition 2024 and Rust 1.91. The host uses `File::try_lock` (stable since 1.89). |
 | Crate graph | exact | `rust/Cargo.lock` (committed) | CI and Docker build with `--locked`. |
+| netdev compatibility patch | `0.46.3`, local source | `rust/vendor/netdev-0.46.3`, Cargo `[patch.crates-io]` | Supplies the existing IPv6 ioctl's Darwin layout on iOS, where libc exposes no `in6_ifreq`; macOS keeps its libc type and non-Apple source is unchanged. The upstream license and modification notice are bundled with distributions. Retire when a compatible upstream fix is available. |
 | UniFFI | `=0.33.0` | `rust/crates/kausway-client-ffi/Cargo.toml` | Library and generator use the same version; Python and Swift bridges are validated separately. |
 | Apple SDK tools | Xcode 16+/Swift 6, Swift 5 language mode | `sdks/apple/Package.swift`, Apple SDK workflow | Uses the macos-15 runner's installed Xcode; exact tool versions are recorded in each development artifact. Deployment minimums are iOS 15 and macOS 12. |
 | Rust build image | `rust:1.99.1-slim-bookworm@sha256:24707e70…f1d400` | Dockerfile | Same compiler as CI. Bookworm's older glibc keeps the binary compatible with the newer Debian in the Jellyfin image. |

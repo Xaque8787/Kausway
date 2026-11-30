@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -83,6 +84,26 @@ class ValidationTests(unittest.TestCase):
             (directory / 'link').symlink_to(directory / 'package.aar')
             with self.assertRaises(ValueError):
                 manifest_tool.inventory(directory, 'BUILD-INFO.json')
+
+    def test_vendored_dependency_keeps_its_license_and_modification_notice(self):
+        vendor = ROOT / 'rust/vendor/netdev-0.46.3'
+        metadata = {'packages': [
+            {'id': 'client', 'name': 'kausway-client-ffi', 'source': None,
+             'manifest_path': str(ROOT / 'rust/crates/kausway-client-ffi/Cargo.toml')},
+            {'id': 'netdev', 'name': 'netdev', 'version': '0.46.3', 'source': None,
+             'manifest_path': str(vendor / 'Cargo.toml'), 'license': 'MIT'},
+        ], 'resolve': {'nodes': [
+            {'id': 'client', 'deps': [{'pkg': 'netdev', 'dep_kinds': [{'kind': None}]}]},
+            {'id': 'netdev', 'deps': []},
+        ]}}
+        notices = runpy.run_path(str(ROOT / 'scripts/packaging/package-development.py'))['notices']
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            notices(metadata, 'linux', output, roots=['kausway-client-ffi'])
+            bundled = output / 'third-party/netdev-0.46.3'
+            self.assertEqual((bundled / 'LICENSE').read_bytes(), (vendor / 'LICENSE').read_bytes())
+            self.assertEqual((bundled / 'NOTICE.kausway.md').read_bytes(), (vendor / 'NOTICE.kausway.md').read_bytes())
+            self.assertEqual([p['name'] for p in json.loads((output / 'THIRD-PARTY.json').read_text())], ['netdev'])
 
     def test_container_accepts_only_matching_run_artifact(self):
         artifact = {'commit': self.sha, 'target': 'x86_64-unknown-linux-musl', 'component': 'suite',

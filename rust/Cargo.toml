@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor/netdev-0.46.3"]
 members = [
     "crates/kausway-config",
     "crates/kausway-manager",
@@ -49,3 +50,8 @@ kausway-client = { path = "crates/kausway-client" }
 
 kausway-config = { path = "crates/kausway-config" }
 kausway-rendezvous = { path = "crates/kausway-rendezvous" }
+
+[patch.crates-io]
+# netdev uses a macOS-only libc type on iOS. Keep the pinned upstream code plus
+# a Darwin ABI compatibility definition; see the bundled patch notice.
+netdev = { path = "vendor/netdev-0.46.3" }
