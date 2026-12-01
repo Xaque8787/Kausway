@@ -193,7 +193,9 @@ await client.shutdown()           // Cancel pairing, stop proxy, close sessions,
 ```
 
 Await `shutdown()` when the owner is finished; it is safe to repeat. It remains
-usable from cancelled tasks. Forgetting locally does not revoke the device on
+usable from cancelled tasks. Pairing interrupted by shutdown reports `.closed`;
+explicit `cancelPairing()` reports `.cancelled`, and Swift task cancellation
+reports `CancellationError`. Forgetting locally does not revoke the device on
 the host. Keep the client alive while using the proxy. Deinitialization stops
 network monitoring and the binding schedules best effort cleanup, but garbage
 collection/process termination does not guarantee an awaited shutdown.

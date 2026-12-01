@@ -173,10 +173,28 @@ final class ClientTests: XCTestCase {
             client.cancelPairing()
             await error(.cancelled) { _ = try await again.value }
             // The same SDK object can start another operation after a cancelled one.
-            let final = Task { try await client.pair(link) }
-            try await waitForStage(.connecting, client: client)
-            await client.shutdown()
-            await error(.closed) { _ = try await final.value }
+            func verifyShutdown(_ closingClient: KauswayClient) async throws {
+                let final = Task { try await closingClient.pair(link) }
+                do {
+                    try await waitForStage(.connecting, client: closingClient)
+                    await closingClient.shutdown()
+                    await error(.closed) { _ = try await final.value }
+                    let status = await closingClient.status()
+                    XCTAssertEqual(status.state, "closed")
+                    await error(.closed) { _ = try await closingClient.pair(link) }
+                } catch {
+                    await closingClient.shutdown()
+                    _ = try? await final.value
+                    throw error
+                }
+            }
+            try await verifyShutdown(client)
+            // Reopen the same storage and repeat to exercise scheduler ordering
+            // and prove each awaited shutdown releases exclusive storage ownership.
+            for _ in 0..<8 {
+                let reopened = try await KauswayClient.initialize(configuration: configuration(storage))
+                try await verifyShutdown(reopened)
+            }
         } catch { await client.shutdown(); throw error }
     }
 

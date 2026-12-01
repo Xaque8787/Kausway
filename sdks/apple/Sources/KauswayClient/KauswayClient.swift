@@ -92,7 +92,9 @@ public final class KauswayClient: @unchecked Sendable {
 
     public func shutdown() async {
         stopNetworkMonitoring()
-        native.cancelPairing()
+        // Native shutdown marks the engine closed before cancelling pairing.
+        // A separate cancelPairing() here races that ordering and can expose
+        // .cancelled instead of .closed for an operation interrupted by shutdown.
         // A cancelled UI task must still be able to release sockets and the storage lock.
         await Task.detached { [native] in await native.shutdown() }.value
     }
