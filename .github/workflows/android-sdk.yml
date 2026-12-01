@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      # The fixture explicitly disables Wi-Fi with ADB and verifies the active
+      # default network uses eth0 (an eth0 address alone is insufficient).
       # Keep real-host regression tests on stable virtual Ethernet. Physical Wi-Fi/mobile
       # transitions remain device acceptance tests; SDK refresh/cancellation is
       # still exercised by the instrumentation tests below.
@@ -114,7 +116,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Wifi
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/android/emulator-e2e.sh
       - name: Preserve phone test results
         if: always()
@@ -139,7 +141,7 @@ jobs:
           avd-name: companion-tv
           emulator-port: 5556
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Wifi
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/android/emulator-e2e.sh companion-tv
       # Candidate payload is uploaded only after the emulator test succeeds.
       - name: Stage validated SDK candidate

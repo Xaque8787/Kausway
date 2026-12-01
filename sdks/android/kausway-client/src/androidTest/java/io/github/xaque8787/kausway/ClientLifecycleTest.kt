@@ -34,12 +34,28 @@ class ClientLifecycleTest {
     private fun diagnosticsEnabled() = InstrumentationRegistry.getArguments().getString("kauswayDiagnostics") == "true"
 
     @Before fun enableDiagnosticsWhenRequested() {
-        if (!diagnosticsEnabled()) return
-        val reply = JSONObject(NativeBridge.invoke(0, "enableTestDiagnostics", ""))
-        check(reply.getBoolean("ok") && reply.getJSONObject("value").getBoolean("enabled")) {
-            "Requested native diagnostics could not be enabled"
+        if (diagnosticsEnabled()) {
+            val reply = JSONObject(NativeBridge.invoke(0, "enableTestDiagnostics", ""))
+            check(reply.getBoolean("ok") && reply.getJSONObject("value").getBoolean("enabled")) {
+                "Requested native diagnostics could not be enabled"
+            }
+            logNetwork("before_test")
         }
-        logNetwork("before_test")
+        InstrumentationRegistry.getArguments().getString("kauswayExpectedInterface")?.let { expected ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            val active = connectivity.activeNetwork
+            val links = active?.let { connectivity.getLinkProperties(it) }
+            assertNotNull("Emulator must have an active default network before native initialization", active)
+            assertEquals("Emulator active default interface changed after readiness", expected, links?.interfaceName)
+            assertTrue("Emulator default network must have a usable IPv4 address", links?.linkAddresses?.any {
+                it.address is java.net.Inet4Address && !it.address.isLoopbackAddress &&
+                    !it.address.isLinkLocalAddress && !it.address.isAnyLocalAddress && !it.address.isMulticastAddress
+            } == true)
+            assertTrue("Emulator default network must have an IPv4 default route", links?.routes?.any {
+                it.isDefaultRoute && it.destination.address is java.net.Inet4Address
+            } == true)
+        }
     }
 
     private fun logNetwork(reason: String, network: Network? = null, properties: LinkProperties? = null) {

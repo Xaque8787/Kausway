@@ -11,21 +11,50 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+def connectivity_dump(network=101, interface='eth0', route=True):
+    # Also include a historical Wi-Fi record: it must never satisfy readiness.
+    default = '0.0.0.0/0 -> 10.0.2.2 ' + interface if route else '10.0.2.0/24 -> 0.0.0.0 ' + interface
+    return (f'Active default network: {network}\n\nCurrent Networks:\n'
+            f'  NetworkAgentInfo{{network{{{network}}} handle{{123}} lp{{{{InterfaceName: {interface} '
+            f'LinkAddresses: [ 10.0.2.15/24 ] Routes: [ {default} ]}}}} nc{{CELLULAR}}}}\n'
+            'Network Requests:\n  SECRET-SSID SECRET-SUBSCRIBER\n'
+            'Network history:\n  NetworkAgentInfo{network{999} lp{{InterfaceName: wlan0}}}\n')
+
+
 class EmulatorNetworkTests(unittest.TestCase):
-    def run_readiness(self, responses, interface='eth0'):
+    def run_readiness(self, responses, interface='eth0', networks=None, wifi=None, disable_wifi=False, setup_code=0):
         self.clock = 0.0
         self.observations = []
         pending = iter(responses)
         last = ''
+        pending_networks = iter(networks or [connectivity_dump()])
+        last_network = connectivity_dump()
+        pending_wifi = iter(wifi or ['0'])
+        last_wifi = '0'
+        self.commands = []
 
         def query(command, **kwargs):
-            nonlocal last
-            self.assertEqual(command[-2:], ['dev', interface])
-            last = next(pending, last)
-            self.observations.append(self.clock)
-            if isinstance(last, Exception):
-                raise last
-            return subprocess.CompletedProcess(command, 0, last, '')
+            nonlocal last, last_network, last_wifi
+            self.commands.append(command)
+            if command[-3:] == ['svc', 'wifi', 'disable']:
+                return subprocess.CompletedProcess(command, setup_code, '', '')
+            if command[-2:] == ['dumpsys', 'connectivity']:
+                last_network = next(pending_networks, last_network)
+                response = last_network
+            elif command[-4:] == ['settings', 'get', 'global', 'wifi_on']:
+                last_wifi = next(pending_wifi, last_wifi)
+                response = last_wifi
+            else:
+                if interface:
+                    self.assertEqual(command[-2:], ['dev', interface])
+                last = next(pending, last)
+                self.observations.append(self.clock)
+                response = last
+            if isinstance(response, Exception):
+                raise response
+            if isinstance(response, subprocess.CompletedProcess):
+                return response
+            return subprocess.CompletedProcess(command, 0, response, '')
 
         def sleep(seconds):
             self.clock += seconds
@@ -37,7 +66,7 @@ class EmulatorNetworkTests(unittest.TestCase):
                  patch.object(module.subprocess, 'run', side_effect=query), \
                  patch('builtins.print'):
                 try:
-                    module.wait_for_network(output, interface)
+                    module.wait_for_network(output, interface, disable_wifi=disable_wifi)
                     error = None
                 except SystemExit as caught:
                     error = caught
@@ -73,3 +102,57 @@ class EmulatorNetworkTests(unittest.TestCase):
                           'inet 0.0.0.0/32', 'inet 169.254.1.2/16',
                           'inet6 fe80::1/64', 'inet bad-ip']:
             self.assertFalse(module.usable_ipv4_address(addresses))
+
+    def test_requires_active_interface_not_merely_an_address_on_eth0(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], networks=[connectivity_dump(interface='wlan0')])
+        self.assertIsNotNone(error)
+        self.assertFalse(state['ready'])
+        self.assertEqual(state['default_network']['interface'], 'wlan0')
+        self.assertNotIn('SECRET', json.dumps(state))
+
+    def test_requires_default_route_and_recovers_after_network_switch(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], networks=[
+            connectivity_dump(route=False), connectivity_dump(interface='wlan0'), connectivity_dump()])
+        self.assertIsNone(error)
+        self.assertEqual(self.clock, 4)
+        self.assertTrue(state['default_network']['ipv4_default_route'])
+
+    def test_network_identity_change_restarts_stability_period(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], networks=[
+            connectivity_dump(), connectivity_dump(network=102)])
+        self.assertIsNone(error)
+        self.assertEqual(self.clock, 3.5)
+        self.assertEqual(state['default_network']['id'], 102)
+
+    def test_disables_wifi_and_waits_for_disabled_state(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], wifi=['1', '0'], disable_wifi=True)
+        self.assertIsNone(error)
+        self.assertTrue(state['wifi_disabled'])
+        self.assertEqual(self.clock, 3.5)
+        self.assertEqual(self.commands[0], ['adb', '-e', 'shell', 'svc', 'wifi', 'disable'])
+
+    def test_failed_wifi_command_or_wifi_still_enabled_cannot_pass(self):
+        for options in [dict(setup_code=1), dict(wifi=['1'])]:
+            state, error = self.run_readiness(['inet 10.0.2.15/24'], disable_wifi=True, **options)
+            self.assertIsNotNone(error)
+            self.assertFalse(state['ready'])
+
+    def test_missing_failed_or_unparseable_connectivity_cannot_pass(self):
+        for response in ['', 'Active default network: none', 'Permission denied',
+                         connectivity_dump().replace('network{101}', 'network{102}'),
+                         subprocess.CompletedProcess([], 1, connectivity_dump(), ''),
+                         subprocess.TimeoutExpired('adb', 3)]:
+            state, error = self.run_readiness(['inet 10.0.2.15/24'], networks=[response])
+            self.assertIsNotNone(error)
+            self.assertFalse(state['ready'])
+
+    def test_local_default_does_not_change_wifi_or_require_connectivity_dump(self):
+        state, error = self.run_readiness(['inet 10.0.2.16/24'], interface=None)
+        self.assertIsNone(error)
+        self.assertTrue(state['ready'])
+        self.assertTrue(all('dumpsys' not in cmd and 'svc' not in cmd for cmd in self.commands))
+
+    def test_connectivity_parser_does_not_use_history_or_unrelated_interfaces(self):
+        self.assertIsNone(module.default_network('Active default network: 999\n' + connectivity_dump().split('\n', 1)[1]))
+        self.assertIsNone(module.default_network('Active default network: 101\nNetwork history:\n' +
+                                                '  NetworkAgentInfo{network{101} lp{{InterfaceName: eth0}}}'))

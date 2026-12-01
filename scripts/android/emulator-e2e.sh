@@ -56,6 +56,10 @@ trap cleanup EXIT
 readiness=(python3 "$root/scripts/android/wait-emulator-network.py" --output "$diagnostics/network-readiness.json")
 if [ -n "${KAUSWAY_EMULATOR_INTERFACE:-}" ]; then
   readiness+=(--interface "$KAUSWAY_EMULATOR_INTERFACE")
+  diagnostic_args+=("-Pandroid.testInstrumentationRunnerArguments.kauswayExpectedInterface=$KAUSWAY_EMULATOR_INTERFACE")
+  if [ "$KAUSWAY_EMULATOR_INTERFACE" = eth0 ]; then
+    readiness+=(--disable-wifi)
+  fi
 fi
 "${readiness[@]}"
 mkdir -p "$work/www"
