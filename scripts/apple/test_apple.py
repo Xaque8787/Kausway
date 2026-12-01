@@ -1,8 +1,10 @@
 """Fail-closed Apple packaging and acceptance evidence, runnable without Xcode."""
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import plistlib
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -22,6 +24,46 @@ ios = module('apple_sdk_simulator', 'test-ios.py')
 
 
 class AppleSDKTests(unittest.TestCase):
+    def test_apple_archive_notice_supplements_preserve_upstream_and_fail_closed(self):
+        supplements = {
+            'block2': '0.6.2', 'dispatch2': '0.3.1', 'objc2': '0.6.5',
+            'objc2-encode': '4.1.0',
+            'objc2-core-foundation': '0.3.2', 'objc2-security': '0.3.2',
+            'objc2-system-configuration': '0.3.2',
+        }
+        notices = runpy.run_path(str(sdk.ROOT / 'scripts/packaging/package-development.py'))['notices']
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            packages = []
+            for name, version in supplements.items():
+                source = root / name
+                source.mkdir()
+                # Published archives have no license file; do not rely on the
+                # developer's registry cache or notices from another dependency.
+                packages.append({'id': name, 'name': name, 'version': version,
+                                 'source': 'registry', 'manifest_path': str(source / 'Cargo.toml'),
+                                 'license': 'MIT' if name in ['block2', 'objc2', 'objc2-encode']
+                                            else 'Zlib OR Apache-2.0 OR MIT'})
+            metadata = {'packages': packages, 'resolve': {'nodes': [{'id': name, 'deps': []} for name in supplements]}}
+            output = root / 'notices'
+            notices(metadata, 'apple', output, roots=list(supplements))
+            inventory = json.loads((output / 'THIRD-PARTY.json').read_text())
+            self.assertEqual(len(inventory), len(supplements))
+            for record in inventory:
+                folder = output / 'third-party' / f"{record['name']}-{record['version']}"
+                upstream = sdk.ROOT / 'scripts/packaging/notices' / folder.name
+                self.assertEqual((folder / 'LICENSE.md').read_bytes(), (upstream / 'LICENSE.md').read_bytes())
+                self.assertIn(hashlib.sha256((folder / 'LICENSE.md').read_bytes()).hexdigest(),
+                              (folder / 'SOURCE.md').read_text())
+                self.assertEqual(record['fallback'], None)
+                self.assertIn('LICENSE.md', record['notice_files'])
+            # A new MIT-only dependency still needs its actual upstream notice;
+            # Kausway's own copyright/license must not be substituted for it.
+            packages[0] = {**packages[0], 'id': 'unreviewed', 'name': 'unreviewed'}
+            metadata['resolve']['nodes'][0]['id'] = 'unreviewed'
+            with self.assertRaisesRegex(ValueError, 'No bundled notice.*unreviewed'):
+                notices(metadata, 'apple', root / 'unreviewed', roots=['unreviewed'])
+
     def test_framework_keeps_ios_device_and_simulator_distinct(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

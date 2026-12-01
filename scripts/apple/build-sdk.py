@@ -116,13 +116,10 @@ def prepare(output):
     print(f'Apple development SDK built at {output}; run acceptance tests before finalizing.')
 
 
-def finalize(output):
-    sdk = output / 'KauswayClient'
-    verify_framework(sdk / 'Artifacts/KauswayClientFFI.xcframework')
-    licenses = output / 'licenses'
+def bundle_notices(licenses):
     if licenses.exists():
-        raise ValueError('Artifact already finalized; do not overwrite its provenance')
-    licenses.mkdir()
+        raise ValueError('Notice output already exists; do not overwrite its provenance')
+    licenses.mkdir(parents=True)
     for name in ['LICENSE-MIT', 'LICENSE-APACHE']:
         shutil.copyfile(ROOT / name, licenses / name)
     mpl = ROOT / 'scripts/packaging/notices/MPL-2.0.txt'
@@ -131,6 +128,12 @@ def finalize(output):
     for target in TARGETS:
         metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version', '1', '--filter-platform', target], cwd=ROOT / 'rust'))
         notices(metadata, 'apple', licenses / target, roots=['kausway-client-ffi'], additional_fallbacks={'MPL-2.0': mpl})
+
+
+def finalize(output):
+    sdk = output / 'KauswayClient'
+    verify_framework(sdk / 'Artifacts/KauswayClientFFI.xcframework')
+    bundle_notices(output / 'licenses')
     metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version', '1'], cwd=ROOT / 'rust'))
     uniffi = next(p['version'] for p in metadata['packages'] if p['name'] == 'uniffi')
     (output / 'BINDINGS.json').write_text(json.dumps({
@@ -163,11 +166,15 @@ def finalize(output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['build', 'finalize'])
+    parser.add_argument('action', choices=['build', 'check-notices', 'finalize'])
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.action == 'build':
         prepare(args.output.resolve())
+    elif args.action == 'check-notices':
+        # Cargo metadata and notice collection require neither Xcode nor an SDK
+        # build, so missing notices can fail before expensive compilation/tests.
+        bundle_notices(args.output.resolve())
     else:
         finalize(args.output.resolve())
 

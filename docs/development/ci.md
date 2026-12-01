@@ -56,6 +56,27 @@ synthetic merge SHA; they do not replace validation of the resulting main commit
 The summary check is the intended stable branch-protection entry once configured;
 this change does not edit repository protection settings.
 
+## Android emulator networking
+
+The phone and TV CI emulators disable virtual Wi-Fi and use their `eth0`
+Ethernet interface. Before starting a host/client fixture, the interface must
+retain a usable IPv4 address for three seconds. A missing interface, address
+change or failed ADB query resets that readiness period; another interface cannot
+silently satisfy the CI check. This keeps boot-time virtual NIC changes out of
+the real-host pairing/Range regression test.
+
+The tests still use real UDP/Iroh connections, check 1200-byte UDP reachability,
+and exercise SDK network-refresh and pairing-cancellation calls. They do not
+automatically retry failed pairing or extend its deadline. Physical Wi-Fi/mobile
+handover remains a separate device acceptance test.
+The UDP preflight requires at least one successful route; timeouts to additional
+unreachable hints, such as a Docker bridge address, are recorded in its log.
+
+For a manually started emulator, `scripts/android/emulator-e2e.sh` accepts any
+usable IPv4 interface by default. Set `KAUSWAY_EMULATOR_INTERFACE=eth0` to require
+the same interface as CI. Failure diagnostics include the requested interface,
+observed stability duration and last address-query output.
+
 ## Download artifacts
 
 Open **Actions → Build Validation → desired commit → Artifacts**. Artifact names
@@ -69,6 +90,7 @@ development version and target; manifests include each binary's actual track ver
 | `apple-sdk-development-...` | Swift package, universal macOS/simulator and ARM64 device XCFramework, independent Xcode consumer, notices and provenance; uploaded after Apple acceptance |
 | `android-sdk-development-...` | AAR/POM, native libraries, sample APK and provenance; uploaded before emulator testing |
 | `android-companion-development-...` | Phone/TV companion debug APK, checksums, notices and provenance; uploaded before emulator testing |
+| `android-sdk-test-results-...` | Phone/TV test reports and `android-emulator-diagnostics/<mode>/`, retained even when tests fail |
 | `kausway-android-sdk-...` | SDK files, unsigned release companion APK and usage guide, uploaded only after phone/TV emulator success |
 | `development-jellyfin-plugin-...` | Plugin ZIP, checksum inventory and provenance |
 | `development-suite-image-amd64-...` / `arm64-...` | Tested Docker image archive, checksum and provenance |

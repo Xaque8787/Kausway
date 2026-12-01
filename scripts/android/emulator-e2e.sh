@@ -43,7 +43,11 @@ PYDIAG
   rm -rf "$work"
 }
 trap cleanup EXIT
-python3 "$root/scripts/android/wait-emulator-network.py" --output "$diagnostics/network-readiness.json"
+readiness=(python3 "$root/scripts/android/wait-emulator-network.py" --output "$diagnostics/network-readiness.json")
+if [ -n "${KAUSWAY_EMULATOR_INTERFACE:-}" ]; then
+  readiness+=(--interface "$KAUSWAY_EMULATOR_INTERFACE")
+fi
+"${readiness[@]}"
 mkdir -p "$work/www"
 head -c 1048576 /dev/urandom > "$work/www/movie.bin"
 python3 "$root/scripts/ci/range-origin.py" 18096 "$work/www" > "$work/origin.log" 2>&1 &

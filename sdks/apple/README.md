@@ -206,6 +206,16 @@ project with its own lifecycle and UX decisions.
 
 ## Build and validate from source
 
+Dependency notices can be checked before compilation, including on Linux:
+
+```sh
+python3 scripts/apple/build-sdk.py check-notices --output /tmp/kausway-apple-notices
+```
+
+Use a new output directory. This checks the locked dependency notices for all
+five Apple targets without compiling or running the SDK. CI runs it before the
+Xcode build; finalization bundles the same notices into the tested artifact.
+
 On a Mac with Xcode and the pinned Rust toolchain, install the five targets listed
 in `.github/workflows/apple-sdk.yml`, then from the repository root:
 
