@@ -107,6 +107,38 @@ and active default network, so a rejected request and a later state change can
 be investigated. Full Wi-Fi status/SSID information and connectivity dumps are
 not saved.
 
+### Android emulator startup
+
+The Android workflow installs the phone/TV images and uses the CI-only
+`scripts/android/run-emulator.py` launcher for each emulator. Startup waits for
+the selected ADB transport, boot completion and responsive package/settings
+services to remain ready for at least three seconds. The boot deadline is ten
+minutes. Setup then has a separate one-minute deadline to dismiss the keyguard,
+disable all three animation settings, read those settings back and confirm
+readiness again.
+
+Only fixed idempotent setup operations recover from transient ADB disconnects or
+timeouts. An unexplained empty ADB status 255 is also treated as a bounded startup
+transport failure. Permission errors, other command errors and incorrect settings
+readback fail setup. The launcher executes the existing acceptance script exactly
+once and preserves its failure status even if cleanup also fails. It never restarts
+the emulator or reruns acceptance to turn a failing test green.
+
+The launcher owns a separate emulator process group and cleans it up even when ADB
+is unavailable, then waits for the serial and console/ADB ports to disappear.
+An already registered emulator or occupied selected port prevents a new launch.
+The existing phone-to-TV ADB reset remains in place.
+
+Download the usual Android test-results artifact and inspect
+`android-emulator-diagnostics/all/startup/` for phone or
+`companion-tv/startup/` for TV. `startup.json` records readiness probes, setup
+verification, whether acceptance started, exit status and cleanup. The raw
+`emulator-startup.log` is frozen before application tests start; no application
+logcat or invitation arguments are added to startup diagnostics. These files are
+retained even if startup fails before the usual network/test fixture can run.
+The API levels, CPU architectures, hardware profiles, GPU options and application
+tests are unchanged.
+
 ### Android connection diagnostics
 
 CI sets `KAUSWAY_ANDROID_DIAGNOSTICS=1` for the emulator fixture. This enables an

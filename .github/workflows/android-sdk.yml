@@ -109,15 +109,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Ensure packet metadata capture is available
         run: command -v tcpdump || (sudo apt-get update && sudo apt-get install -y tcpdump)
+      - name: Install phone and TV emulator images
+        run: sdkmanager 'emulator' 'system-images;android-35;default;x86_64' 'system-images;android-36;android-tv;x86_64'
       - name: Android JNI lifecycle and real-host Range test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/android/emulator-e2e.sh
+        run: |
+          python3 scripts/android/run-emulator.py --api-level 35 --target default \
+            --profile pixel_2 --avd-name test --port 5554 --mode all
       - name: Preserve phone test results
         if: always()
         run: |
@@ -132,17 +129,9 @@ jobs:
           adb start-server
           python3 scripts/android/wait-emulator-exit.py --port 5554 --timeout 60
       - name: Android TV companion and background consumer test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          target: android-tv
-          arch: x86_64
-          profile: tv_1080p
-          avd-name: companion-tv
-          emulator-port: 5556
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/android/emulator-e2e.sh companion-tv
+        run: |
+          python3 scripts/android/run-emulator.py --api-level 36 --target android-tv \
+            --profile tv_1080p --avd-name companion-tv --port 5556 --mode companion-tv
       # Candidate payload is uploaded only after the emulator test succeeds.
       - name: Stage validated SDK candidate
         env:
