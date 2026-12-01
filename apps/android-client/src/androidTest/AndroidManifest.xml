@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:usesCleartextTraffic="true">
         <!-- Test-only second application/UID: never included in the companion APK. -->
-        <activity android:name="io.github.xaque8787.kausway.companion.ConsumerActivity" android:exported="true" />
+        <activity android:name="io.github.xaque8787.kausway.companion.ConsumerActivity"
+            android:exported="true" android:taskAffinity="${applicationId}.externalconsumer"
+            android:excludeFromRecents="true" />
     </application>
 </manifest>

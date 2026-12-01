@@ -148,6 +148,23 @@ For a local emulator, enable the same collection with:
 KAUSWAY_ANDROID_DIAGNOSTICS=1 bash scripts/android/emulator-e2e.sh
 ```
 
+Companion acceptance uses framework IPC from the separate test application's
+consumer activity to report HTTP status, byte count, UID/process and window
+focus. It still checks that another application owns the foreground window,
+the companion service stays foreground, and saved pairing reconnects. The
+consumer has its own task and acknowledges teardown before the companion
+activity closes, including after assertion failures; a separate test exercises
+that failure path. D-pad checks wait for the companion window and a hidden
+keyboard, then verify each individual focus transition.
+
+For UI failures, inspect `KauswayFixture` events in `emulator-fixture.log` or
+the companion test's logcat report. `companion_ui`, `consumer_callback` and
+`companion_test_evidence` record lifecycle, focus, control availability and
+service phase, without form contents, invitation extras or raw UI hierarchies.
+Evidence is captured before activity/task cleanup as well as on test failure.
+`home_input` records the input API's return value; acceptance requires the
+observed background lifecycle and loss of focus, even if that value is false.
+
 The packet observer uses `tcpdump`, with noninteractive `sudo` where needed.
 CI installs it if missing. Local collection reports unavailable capture tools or
 permissions in its status files while retaining the test's own result.
