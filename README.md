@@ -27,7 +27,7 @@ Then [connect a client](#connect-a-client) on the device that will access it.
 ## Download published binaries
 
 - **Suite or individual manager/host/admin:** open the [latest suite release](https://github.com/Xaque8787/Kausway/releases/latest).
-- **Client CLI, Android SDK or companion APK:** open [Releases](https://github.com/Xaque8787/Kausway/releases) and choose the newest stable **Client** release. These downloads are separate from the suite. Client releases predating the companion have no APK; development builds remain available from CI.
+- **Client CLI, SDKs or Android companion APK:** open [Releases](https://github.com/Xaque8787/Kausway/releases) and choose the newest stable **Client** release. Apple SDK archives and companion APKs are available in releases that include those components; older releases may omit them. Validated development builds remain available from CI.
 - **Container:** use `ghcr.io/xaque8787/kausway:latest`; Docker chooses AMD64 or ARM64 automatically.
 
 Choose archives for the computer running each executable and verify their adjacent
@@ -155,7 +155,7 @@ own username/password.
 - [Android/Termux walkthrough](docs/android/storage.md#termux-client-test): select the phone's binary and keep its data in private storage.
 - [End-to-end CLI walkthrough](docs/getting-started/local-testing.md): test with a simple HTTP server, fetch files and use the proxy.
 - [Android SDK integration](docs/android/README.md): embed the client engine directly in an app instead of running the CLI.
-- [Apple SDK development](sdks/apple/README.md): embed the client in an iOS/macOS app using Swift; download CI SDK artifacts once that commit's Apple validation passes.
+- [Apple SDK integration](sdks/apple/README.md): embed the client in an iOS/macOS app using Swift; use a Client release containing the Apple SDK archive or a validated CI SDK artifact.
 - [Android companion app](apps/android-client/README.md): sideload installation, updates, phone/TV controls and background operation; CI development APKs are also available.
 
 ## More documentation

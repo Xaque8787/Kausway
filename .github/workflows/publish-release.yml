@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       client:
-        description: Publish client CLI, Android SDK and signed sideload APK
+        description: Publish client CLI, Android and Apple SDKs, and signed sideload APK
         type: boolean
         default: false
       container:

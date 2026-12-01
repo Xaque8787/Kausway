@@ -109,6 +109,9 @@ class RealSigningTests(unittest.TestCase):
         candidate = fixture.root / 'unsigned-candidate'
         fixtures.assemble(fixture.inputs, candidate, 'client', fixture.release, fixture.sha, '11', 1)
         frozen = digest(candidate / 'RELEASE-MANIFEST.json')
+        from apple_sdk import archive_name as apple_archive_name
+        apple = apple_archive_name(fixture.release['client']['version'])
+        apple_digest = digest(candidate / apple)
         with tempfile.TemporaryDirectory(prefix='kausway-ephemeral-signing-test-') as folder:
             work = Path(folder)
             env = dict(os.environ, ANDROID_SIGNING_STORE_PASSWORD=secrets.token_hex(24), ANDROID_SIGNING_KEY_ALIAS='fixture')
@@ -128,6 +131,7 @@ class RealSigningTests(unittest.TestCase):
                 info = verify_candidate(signed, 'client', fixture.release, fixture.sha, require_signed=True)
                 self.assertEqual(info['android_signing']['unsigned_apk_sha256'], digest(source))
                 self.assertEqual(info['android_signing']['candidate_manifest_sha256'], frozen)
+                self.assertEqual(digest(signed / apple), apple_digest)
             self.assertEqual({p.name: digest(p) for p in (work / 'first').iterdir()},
                              {p.name: digest(p) for p in (work / 'second').iterdir()})
             self.assertEqual(digest(candidate / 'RELEASE-MANIFEST.json'), frozen)

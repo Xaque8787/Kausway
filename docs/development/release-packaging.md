@@ -11,7 +11,7 @@ from `releases.toml`. Packaging does not bump or synchronize versions implicitly
 | Track | Required payloads |
 | --- | --- |
 | Suite | Linux AMD64/ARM64 suite + individual manager/host/admin archives; Android ARM64/ARMv7 host archives; stable-only Jellyfin ZIP |
-| Client | CLI archives for all four targets; Android AAR, POM, sources JAR, notices archive and README; universal companion APK and usage guide |
+| Client | CLI archives for all four targets; Android AAR, POM, sources JAR, notices archive and README; universal companion APK and usage guide; one Apple SDK archive containing the Swift package and XCFramework |
 | Container | Image descriptor recording index/platform digests, tags, selected suite and source identities; produced by the manual publisher |
 
 Suite archives/images contain only `kausway`, `kausway-host`, and `kausway-admin`.
@@ -33,11 +33,25 @@ suppress ZIP integrity checks. Distinct records are deduplicated only when ident
 ## Candidate assembly
 
 Build Validation calls **Release candidate packages** after binary/plugin/Android
-validation. Its success is required by the final summary. Uploaded artifacts are
+and Apple validation. Its success is required by the final summary. Uploaded artifacts are
 `release-candidate-suite-<sha>-run<id>-attempt<n>` and the corresponding client name.
 Inputs must match the source and validation run. Earlier successful attempts of
 that run can be reused. Ambiguous inputs, dirty CI sources, wrong targets/versions,
 incomplete SDK/plugin payloads and checksum mismatches fail assembly.
+
+Client assembly also consumes `apple-sdk-development-<sha>-run<id>-attempt<n>`.
+It requires matching Client version and source/run identities, selects one unambiguous
+latest available attempt, verifies the complete internal file/checksum inventories,
+and rejects missing notices, mismatched generated headers, unsupported or incomplete
+XCFramework slices and wrong Mach-O architectures/platforms. Device ARM64 and simulator
+ARM64 are checked separately. Verification runs on Linux without executing native code.
+
+The resulting `kausway-client-apple-<version>.tar.gz` contains a self-contained Swift
+package, native XCFramework, matching generated bindings, consumer tests and notices.
+Assembly changes only development/candidate metadata and checksums; compiled libraries,
+Swift code, generated headers/bindings and notices remain byte-identical to the tested
+artifact. Its manifest records the original Apple input manifest hash, also recorded
+in the outer release inventory. Publisher verification checks their agreement.
 
 Each candidate contains exactly its required payloads, adjacent `.sha256` files,
 `RELEASE-MANIFEST.json` (track/version/source/provenance/hashes/sizes), and
@@ -56,8 +70,9 @@ package ID, versionName/versionCode, release flags, three ABIs and byte-for-byte
 equality with the AAR native libraries. The APK embeds project/dependency notices.
 A published release page establishes publication.
 
-For local assembly, extract all four binary artifact ZIPs plus the validated SDK
-and plugin artifacts into separate subdirectories of one input folder:
+For local assembly, extract all four binary artifact ZIPs plus the validated Android
+SDK, Apple SDK and plugin artifacts into separate subdirectories of one input folder.
+Client assembly requires both SDK artifacts; Suite assembly uses the plugin:
 
 ```sh
 python3 scripts/releases/package-candidate.py --track suite \

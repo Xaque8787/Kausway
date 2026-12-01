@@ -194,6 +194,12 @@ the summary, especially for early SDK artifacts. Diagnostics/corrected-lock/form
 artifacts are labeled separately and identify their run too. Typical build artifacts
 are retained for 14 days; summaries for 30 days, subject to repository settings.
 
+Release-candidate assembly waits for Apple SDK validation as well as binary, plugin
+and Android validation. The Client candidate includes `kausway-client-apple-<version>.tar.gz`,
+assembled from the matching tested Apple development artifact. Only metadata and
+checksums change; the native libraries, Swift/generated code and notices are retained.
+Python bindings remain development-only. See [release packaging](release-packaging.md).
+
 Binary `BUILD-INFO.json` includes `ci`; SDK/plugin/image payloads include a
 `BUILD-INFO.<kind>.json` with CI identity, versions, target, dirty-source flag and
 per-file hashes. Actions archive digests and the payload's checksums serve different

@@ -18,6 +18,7 @@ from packages import (assemble, binary_tools, digest, verify_candidate, verify_c
                       verify_inventory)
 from versions import ROOT, plugin_version
 from android_apk import PACKAGE_ID, apk_name
+import apple_sdk_fixture
 
 
 def jar(entries):
@@ -187,10 +188,11 @@ class PackageTests(unittest.TestCase):
                 output.writestr('assets/kausway/' + name, b'fixture')
         (sdk / f'kausway-companion-{self.release["client"]["version"]}-README.md').write_text('fixture companion guide')
         self.generic(sdk, 'android-sdk')
+        apple_sdk_fixture.create(self.inputs / 'apple-sdk', self.release, self.ci)
 
     def test_expected_assets_are_independent_and_prerelease_plugin_is_excluded(self):
         self.assertEqual(len(assets('suite', self.release)), 11)
-        self.assertEqual(len(assets('client', self.release)), 11)
+        self.assertEqual(len(assets('client', self.release)), 12)
         self.assertTrue(all('test-client' not in name for name in assets('suite', self.release)))
         self.release['suite']['version'] = '0.5.0-rc.1'
         self.assertEqual(len(assets('suite', self.release)), 10)

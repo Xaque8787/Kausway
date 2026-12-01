@@ -324,5 +324,5 @@ jobs:
 
   release_candidates:
     name: Release candidate packaging
-    needs: [binaries, plugin, android_sdk]
+    needs: [binaries, plugin, android_sdk, apple_sdk]
     uses: ./.github/workflows/release-candidates.yml

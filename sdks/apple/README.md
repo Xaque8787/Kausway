@@ -1,14 +1,16 @@
-# Kausway Apple client SDK (development)
+# Kausway Apple client SDK
 
 Embed the Kausway client in an existing iOS or macOS application. The SDK owns a
 Rust client engine through UniFFI and exposes a Swift asynchronous API. It does
 not start a host/manager/admin executable or provide a companion app, login screen,
 media player, or application UI. Android retains its separate JNI/Kotlin SDK.
 
-This SDK is initially delivered as a **CI development artifact**, not an asset in
-an existing published Client release. Its version follows the Client track in
-`releases.toml`. Apple release publication will be a separate packaging step once
-the platform validation and integration have been reviewed.
+The SDK follows the **Client** release track in `releases.toml`. Client releases
+produced by the updated publisher include one `kausway-client-apple-<version>.tar.gz`
+containing the Swift package, all supported XCFramework slices, matching generated
+bindings, consumer tests and notices. Older Client releases may not have this asset;
+until a release containing it is published, use a validated CI development artifact.
+The Python bindings remain a separate development validation artifact.
 
 ## Platforms and requirements
 
@@ -29,9 +31,16 @@ physical Apple device follows that application's normal signing process.
 
 ## Download and add to an application
 
-After the exact commit's **Build Validation** passes, download
-`apple-sdk-development-<sha>-run<id>-attempt<n>` from its Actions artifacts. Extract
-the Actions ZIP into a vendor directory and verify it from the extracted root:
+For a published SDK, open [Client releases](https://github.com/Xaque8787/Kausway/releases),
+choose the desired **Client** release, and download its Apple SDK `.tar.gz` and
+adjacent `.sha256`. Verify that checksum before extracting the archive. Its top-level
+directory is `kausway-client-apple-<version>/`; keep that directory intact, including
+its sibling licenses and provenance files, when vendoring the SDK.
+
+For development, after the exact commit's **Build Validation** passes, download
+`apple-sdk-development-<sha>-run<id>-attempt<n>` from its Actions artifacts and
+extract the Actions ZIP. Both download forms have the same package layout below.
+From the extracted SDK root, verify the internal inventory:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -66,6 +75,10 @@ Keep the generated Swift, headers and XCFramework from the same artifact togethe
 UniFFI checks the native interface at runtime. Do not substitute binaries or
 generated files from another build. Retain the supplied project and dependency
 notices when redistributing; the native UniFFI dependency uses MPL-2.0.
+`BUILD-INFO.apple-sdk.json` identifies the exact source run and hashes the payload.
+Release packaging changes classification metadata and checksums while preserving
+the compiled libraries, generated bindings, Swift sources and notices. The release's
+outer `RELEASE-MANIFEST.json` binds the archive to that validation evidence.
 
 ## Initialize, pair and use the proxy
 
@@ -91,6 +104,30 @@ the same storage directory and call `startProxy()` to reconnect. Full invitation
 URLs bypass discovery; short codes resolve/decrypt the existing invitation and
 use the same pairing authorization. Saved pairing does not require its old code.
 Application login remains separate from Kausway pairing.
+
+For example, a later application session reconnects without retaining an invitation:
+
+```swift
+let client = try await KauswayClient.initialize(
+    configuration: KauswayConfiguration(storageDirectory: storage)
+)
+do {
+    let connection = try await client.startProxy()
+    // Retain client and use connection.url while this application session is active.
+    // Await your application's HTTP/player work here.
+    await client.shutdown()
+} catch {
+    await client.shutdown()
+    throw error
+}
+```
+
+Use the newly returned URL each time the proxy starts. Automatic ports and protected
+paths can change; persist the pairing directory rather than an old loopback URL.
+If no saved pairing exists, `startProxy()` reports `.notPaired`; present your app's
+pairing flow. A failed attempt to pair a new host retains the previous saved host,
+but stops the active proxy. Cancellation cannot undo pairing already accepted by
+the host, and a storage failure after acceptance can consume a one-use invitation.
 
 The default proxy uses an available port on `127.0.0.1` and a random protected URL
 path. Preserve the **entire** returned URL and keep it out of logs. It is a local
@@ -133,9 +170,10 @@ HTTP discovery gateways are accepted only for explicit loopback fixtures;
 production gateways use HTTPS. Your relay selection does not select a discovery
 gateway. Invitations and protected proxy URLs must never be logged.
 
-By default the SDK owns an `NWPathMonitor`, notifies the engine on path updates,
-and performs an initial refresh after initialization. Set `monitorNetworkChanges:
-false` if your application owns that integration, and call
+Initialization always performs an initial network refresh. By default the SDK also
+owns an `NWPathMonitor` and notifies the engine on path updates. Set
+`monitorNetworkChanges: false` to disable that automatic monitor if your application
+owns subsequent network-change notifications, and call
 `try await client.notifyNetworkChange()` on changes. A refresh remains callable
 during pairing. On application resume it is also reasonable to refresh explicitly.
 Do not put refresh or cancellation behind a lock held by an awaiting pairing call.
@@ -199,6 +237,8 @@ reports `CancellationError`. Forgetting locally does not revoke the device on
 the host. Keep the client alive while using the proxy. Deinitialization stops
 network monitoring and the binding schedules best effort cleanup, but garbage
 collection/process termination does not guarantee an awaited shutdown.
+Shutdown is terminal for that client object. Create a new client with the same
+storage directory to reconnect afterward; only one live client may own the directory.
 
 The SDK does not register background execution modes, create a VPN, or promise
 an indefinitely running iOS proxy. iOS can suspend the embedding app; design
@@ -243,6 +283,13 @@ Tests use a real local host, genuine single-use tokens, encrypted short-code
 records, loopback routing and a local gateway; no public DHT/relay is required.
 Result verifiers reject skips or missing tests. SDK/XCTest artifacts require no
 signing secrets and cannot be installed as a companion app.
+
+Client release-candidate assembly waits for Apple validation, verifies this artifact's
+commit/run/attempt, Client version, full file inventory, headers and native platform
+slices, then creates the release archive. The manual publisher verifies that archive
+again and promotes it without an Apple rebuild or Apple signing credentials. Android
+APK signing leaves the Apple archive unchanged. Version bumps and publication remain
+explicit release-preparation steps; creating an artifact publishes nothing.
 
 The Linux Swift check proves the generated language bridge and wrapper contract,
 not Apple deployment. Actual Apple validation comes from GitHub's macOS/Xcode

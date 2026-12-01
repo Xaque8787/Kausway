@@ -506,6 +506,24 @@ class PublisherTests(unittest.TestCase):
             self.publisher.publish_directory(plan, 'client', client)
         self.assertFalse(self.api.writes)
 
+    def test_client_publication_preserves_verified_apple_archive_and_is_idempotent(self):
+        from apple_sdk import archive_name as apple_archive_name
+        client = self.root / 'apple-client'
+        assemble(self.inputs, client, 'client', self.versions, SHA, '11', 1)
+        name = apple_archive_name(self.versions['client']['version'])
+        expected = (client / name).read_bytes()
+        self.api.add_artifact(f'release-candidate-client-{SHA}-run11-attempt1',
+                              {path.name: path.read_bytes() for path in client.iterdir()})
+        plan = self.publisher.preflight(SHA, ['client'])
+        test_packages.fake_signed_client(client, self.versions)
+        self.assertEqual(self.publisher.publish_directory(plan, 'client', client), 'published')
+        release = self.api.releases['client-v0.6.0']
+        asset = next(asset for asset in release['assets'] if asset['name'] == name)
+        self.assertEqual(self.api.payloads[self.api.prefix + f'/releases/assets/{asset["id"]}'], expected)
+        writes = len(self.api.writes)
+        self.assertEqual(self.publisher.publish_directory(plan, 'client', client), 'already complete')
+        self.assertEqual(len(self.api.writes), writes)
+
     def test_signed_client_must_reference_preflight_candidate(self):
         client = self.root / 'client'
         assemble(self.inputs, client, 'client', self.versions, SHA, '11', 1)

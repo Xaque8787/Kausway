@@ -6,7 +6,7 @@ process. Android continues to use its existing JNI/Kotlin SDK. Neither that SDK
 nor the client engine is replaced by this crate.
 
 The generated Python interface on Linux proves the language boundary. The
-[Apple development SDK](../../sdks/apple/README.md) adds a Swift wrapper,
+[Apple SDK](../../sdks/apple/README.md) adds a Swift wrapper,
 XCFramework packaging and macOS/iOS Simulator CI. Neither is a companion
 application; the Python artifact is not a supported public Python package.
 Building an application remains separate from developing an SDK.
@@ -32,8 +32,9 @@ artifact. It honors `CARGO_TARGET_DIR`. It does not publish or bump versions.
 The Build Validation workflow runs this command inside its required Rust job and
 uploads `client-ffi-python-x86_64-linux-gnu-<sha>-run<id>-attempt<n>` only after it
 passes. A failure contributes to the Rust job's failure and therefore to the
-existing validation summary. The manual release publisher and its asset
-inventories are unchanged; this artifact is not added to Client releases yet.
+existing validation summary. The Python artifact remains outside the Client release
+inventory; Apple SDK release packaging uses its separately validated Swift package
+and XCFramework artifact.
 
 The artifact contains a generated module and matching `.so`, a runnable example,
 checksums, source/run identity and dependency notices. It is a debug-profile
@@ -182,6 +183,7 @@ The crate belongs to the **Client** version track via
 `scripts/releases/components.toml`; `releases.toml` remains the source of version
 truth. A version bump is not required just to experiment on a development branch.
 Before a new publication, choose the next Client version and synchronize as
-usual. Apple SDK metadata is registered under Client with separate build/test
-wiring. Its final release-asset publication remains a follow-up step. No Apple
-companion app is included.
+usual. The Apple SDK is registered under Client, with separate build/test wiring
+and a single verified SDK archive in the Client candidate inventory. It becomes
+available in Releases only after an explicit Client publication. No Apple companion
+app or published Python package is included.

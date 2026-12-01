@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from android_apk import apk_name, sign_apk, verify_payload, verify_signature
+import apple_sdk
 from layout import SUITE, TARGETS, archive_name, assets, groups
 from versions import ROOT, load_release, parse_version, plugin_version
 
@@ -80,7 +81,7 @@ def verify_generic(path, kind, commit, run_id, attempt, allow_dirty):
     for item in path.parent.rglob('*'):
         if item.is_symlink():
             raise ValueError('Artifact contains a symlink')
-        if item.is_file() and item != path:
+        if item.is_file() and item != path and not (kind == 'apple-sdk' and item == path.parent / 'SHA256SUMS'):
             actual[item.relative_to(path.parent).as_posix()] = digest(item)
     if actual != info['files']:
         raise ValueError('Input artifact inventory/hash mismatch')
@@ -232,6 +233,11 @@ def verify_candidate(directory, track, release, commit=None, require_signed=None
         if track == 'suite' and not info['prerelease']:
             verify_plugin(directory / f'JellyfinKausway_{plugin_version(release)}.zip', release)
         if track == 'client':
+            apple = apple_sdk.verify_archive(directory / apple_sdk.archive_name(info['version']), release, info['commit'])
+            sources = [source for source in info['sources'] if source.get('kind') == 'apple-sdk']
+            if (len(sources) != 1 or sources[0]['ci'] != apple['ci'] or sources[0]['source_dirty'] != apple['source_dirty']
+                    or sources[0]['input_manifest_sha256'] != apple.get('source_manifest_sha256')):
+                raise ValueError('Apple SDK release provenance mismatch')
             sdk = verify_sdk(directory, release)
             signing = info.get('android_signing')
             if require_signed is True and signing is None:
@@ -312,12 +318,25 @@ def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, 
                 info = verify_generic(path, kind, commit, run_id, attempt, allow_dirty)
                 candidates.append((path, info))
             source, metadata = newest(candidates)
-            expected_extra = [name for name in assets(track, release) if not any(name.endswith(f'-{target}.tar.gz') for target in TARGETS)]
+            expected_extra = [name for name in assets(track, release) if not any(name.endswith(f'-{target}.tar.gz') for target in TARGETS)
+                              and not (track == 'client' and name == apple_sdk.archive_name(release['client']['version']))]
             for name in expected_extra:
                 if name not in metadata['files']:
                     raise ValueError(f'Missing companion release payload: {name}')
                 shutil.copyfile(source.parent / name, staged / name)
             sources.append({'kind': kind, 'ci': metadata['ci'], 'input_manifest_sha256': digest(source), 'source_dirty': metadata['source_dirty']})
+        if track == 'client':
+            candidates = []
+            for source in inputs.rglob(apple_sdk.MANIFEST):
+                metadata = verify_generic(source, 'apple-sdk', commit, run_id, attempt, allow_dirty)
+                candidates.append((source, metadata))
+            source, metadata = newest(candidates)
+            name = apple_sdk.archive_name(release['client']['version'])
+            tree = temp / name.removesuffix('.tar.gz')
+            apple_sdk.promote_tree(source.parent, tree, release, commit)
+            package['archive'](tree, staged / name, epoch)
+            sources.append({'kind': 'apple-sdk', 'ci': metadata['ci'], 'input_manifest_sha256': digest(source),
+                            'source_dirty': metadata['source_dirty']})
         write_inventory(staged, track, release, commit, sources)
         verify_candidate(staged, track, release, commit)
         output.parent.mkdir(parents=True, exist_ok=True)

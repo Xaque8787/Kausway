@@ -28,6 +28,13 @@ signing secrets and certificate variable before publishing it. Increase
 Ordinary validation builds unsigned release candidates and debug APKs without
 release signing secrets; a manifest declaration alone does not publish the APK.
 
+Client candidates also include the verified Apple SDK archive from the same validation
+run. Publication needs no Apple developer account or Apple signing credentials:
+the Swift package and XCFramework are libraries for an embedding application. The
+publisher preserves this archive while signing the Android APK. Older Client releases
+are not modified to add it; prepare a new Client version and Android versionCode for
+the first publication containing the Apple SDK.
+
 The workflow must first exist on the default branch for GitHub to expose the
 manual launcher. Do not run the retired Binaries/container publishers from an old
 commit or branch. They are removed from the current workflow model.
@@ -72,7 +79,7 @@ Local dirty-source overrides are forbidden in Actions.
 | Selection | Published identity | Contents |
 | --- | --- | --- |
 | Suite | `suite-v<version>` GitHub Release/tag | One release page for every supported CPU; Linux combined suite and standalone manager/host/admin archives, Android standalone host archives, stable-only Jellyfin plugin |
-| Client | `client-v<version>` GitHub Release/tag | CLI archives, Android SDK AAR/POM/sources/notices/README, universal signed companion APK and its usage guide |
+| Client | `client-v<version>` GitHub Release/tag | CLI archives, Android SDK AAR/POM/sources/notices/README, Apple SDK Swift package/XCFramework archive, universal signed companion APK and its usage guide |
 | Container | `container-v<version>` GitHub Release/tag | Checked container descriptor recording source, selected suite and registry digests; GHCR image/index |
 
 Each GitHub Release includes adjacent checksums, `SHA256SUMS` and

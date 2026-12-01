@@ -33,7 +33,9 @@ def assets(track, release):
         result.append(f'JellyfinKausway_{plugin_version(release)}.zip')
     if track == 'client':
         from android_apk import apk_name
+        from apple_sdk import archive_name as apple_archive_name
         base = f'kausway-client-android-{version}'
         result += [base + extension for extension in ['.aar', '.pom', '-sources.jar', '-notices.tar.gz', '-README.md']]
         result += [apk_name(release), f'kausway-companion-{version}-README.md']
+        result.append(apple_archive_name(version))
     return sorted(result)
