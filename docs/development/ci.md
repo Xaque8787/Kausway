@@ -110,7 +110,10 @@ not saved.
 ### Android emulator startup
 
 The Android workflow installs the phone/TV images and uses the CI-only
-`scripts/android/run-emulator.py` launcher for each emulator. Startup waits for
+`scripts/android/run-emulator.py` launcher for each emulator. The launcher creates
+the selected AVD home and verifies the AVD configuration/registration at an explicit
+data path before launching. This prevents `avdmanager`
+silently falling back to another home on a fresh runner. It then waits for
 the selected ADB transport, boot completion and responsive package/settings
 services to remain ready for at least three seconds. The boot deadline is ten
 minutes. Setup then has a separate one-minute deadline to dismiss the keyguard,

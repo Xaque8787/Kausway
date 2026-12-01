@@ -189,6 +189,22 @@ def require_free(port):
             pass
 
 
+def create_avd(args, avd_home, environment):
+    # avdmanager ignores ANDROID_AVD_HOME when that directory does not yet exist,
+    # silently falling back to the Android user home. Fresh CI runners hit this.
+    avd_home.mkdir(parents=True, exist_ok=True)
+    data = avd_home / f'{args.avd_name}.avd'
+    image = f'system-images;android-{args.api_level};{args.target};x86_64'
+    subprocess.run(['avdmanager', 'create', 'avd', '--force', '--name', args.avd_name,
+                    '--path', str(data), '--package', image, '--device', args.profile],
+                   input='no\n', text=True, check=True, timeout=60, env=environment)
+    config = data / 'config.ini'
+    if not config.is_file() or not (avd_home / f'{args.avd_name}.ini').is_file():
+        raise StartupError('avdmanager did not create the selected AVD configuration and registration')
+    with config.open('a') as output:
+        output.write('\nhw.cpu.ncore=2\n')
+
+
 def execute(args):
     runner = Runner(args.port, ROOT / f'dist/android-emulator-diagnostics/{args.mode}/startup',
                     boot_timeout=args.boot_timeout)
@@ -203,15 +219,11 @@ def execute(args):
             require_free(args.port)
             sdk = Path(os.environ['ANDROID_HOME'])
             avd_home = Path(os.environ.get('ANDROID_AVD_HOME', str(
-                Path(os.environ.get('ANDROID_USER_HOME', str(Path.home() / '.android'))) / 'avd')))
+                Path(os.environ.get('ANDROID_USER_HOME', str(Path.home() / '.android'))) / 'avd'))).resolve()
             environment = {**os.environ, 'ANDROID_AVD_HOME': str(avd_home)}
             image = f'system-images;android-{args.api_level};{args.target};x86_64'
             print(f'Creating {args.avd_name} ({image}) on {runner.serial}', flush=True)
-            subprocess.run(['avdmanager', 'create', 'avd', '--force', '--name', args.avd_name,
-                            '--package', image, '--device', args.profile], input='no\n', text=True,
-                           check=True, timeout=60, env=environment)
-            with (avd_home / f'{args.avd_name}.avd/config.ini').open('a') as config:
-                config.write('\nhw.cpu.ncore=2\n')
+            create_avd(args, avd_home, environment)
             runner.report['phase'] = 'boot'
             runner.record('launch', api_level=args.api_level, target=args.target, profile=args.profile)
             with log.open('wb') as stream:

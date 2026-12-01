@@ -157,6 +157,7 @@ class EmulatorRunnerTests(unittest.TestCase):
         avd = self.root / 'avd/companion-tv.avd'
         avd.mkdir(parents=True)
         (avd / 'config.ini').write_text('hw.cpu.ncore=1\n')
+        (avd.parent / 'companion-tv.ini').write_text(f'path={avd}\n')
         def popen(*arguments, **options):
             options['stdout'].write(b'emulator startup\n')
             options['stdout'].flush()
@@ -185,6 +186,39 @@ class EmulatorRunnerTests(unittest.TestCase):
             self.assertEqual(report['test_started'], startup_failure is None)
             self.assertTrue(launch.call_args.kwargs['start_new_session'])
             self.assertEqual(launch.call_args.kwargs['env']['ANDROID_AVD_HOME'], str(avd.parent))
+
+    def test_fresh_avd_home_is_created_before_avdmanager_and_data_path_is_explicit(self):
+        args = argparse.Namespace(api_level=35, target='default', profile='pixel_2', avd_name='test')
+        home = self.root / 'missing-parent/avd'
+        self.assertFalse(home.exists())
+        environment = {'ANDROID_AVD_HOME': str(home)}
+        def avdmanager(command, **options):
+            # Model the real SDK contract: a missing AVD home would be ignored.
+            self.assertTrue(home.is_dir())
+            self.assertEqual(options['env']['ANDROID_AVD_HOME'], str(home))
+            data = Path(command[command.index('--path') + 1])
+            self.assertEqual(data, home / 'test.avd')
+            self.assertEqual(command[command.index('--package') + 1], 'system-images;android-35;default;x86_64')
+            data.mkdir()
+            (data / 'config.ini').write_text('hw.cpu.ncore=1\n')
+            (home / 'test.ini').write_text(f'path={data}\n')
+            return subprocess.CompletedProcess(command, 0)
+        with patch.object(module.subprocess, 'run', side_effect=avdmanager) as run:
+            module.create_avd(args, home, environment)
+        run.assert_called_once()
+        self.assertIn('hw.cpu.ncore=2\n', (home / 'test.avd/config.ini').read_text())
+
+    def test_successful_avdmanager_without_config_or_registration_fails_before_boot(self):
+        args = argparse.Namespace(api_level=36, target='android-tv', profile='tv_1080p', avd_name='test')
+        home = self.root / 'avd'
+        for create_config in (False, True):
+            with self.subTest(create_config=create_config):
+                if create_config:
+                    (home / 'test.avd').mkdir()
+                    (home / 'test.avd/config.ini').write_text('fixture')
+                with patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+                    with self.assertRaisesRegex(module.StartupError, 'configuration and registration'):
+                        module.create_avd(args, home, {'ANDROID_AVD_HOME': str(home)})
 
 
 if __name__ == '__main__':
