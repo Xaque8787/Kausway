@@ -59,7 +59,11 @@ this change does not edit repository protection settings.
 ## Android emulator networking
 
 The phone and TV CI fixtures run `adb -e shell svc wifi disable` and verify
-Android reports Wi-Fi disabled. Before starting a host/client fixture, `eth0`
+Android's Wi-Fi service reports Wi-Fi disabled. A successful shell exit is a
+request result, not proof of the resulting state. During the existing 30-second
+readiness window, setup re-applies that request at most once every five seconds
+if Wi-Fi remains enabled or becomes enabled again. This happens before the
+host/client tests; failed pairing is never retried. Before starting a fixture, `eth0`
 must retain a usable IPv4 address and be Android's active default interface with
 an IPv4 default route for three seconds. An address on `eth0` alone is insufficient:
 Android can still select `wlan0` while both interfaces have addresses. The emulator
@@ -86,8 +90,12 @@ the same setup as CI, including disabling virtual Wi-Fi. A different requested
 interface must also be the active default interface, but does not change Wi-Fi.
 Failure diagnostics in `network-readiness.json` include the requested interface,
 parsed default network/interface/IPv4-route status, Wi-Fi disabled status,
-observed stability duration and last address-query output. Full connectivity
-dumps are not saved.
+observed stability duration and last address-query output. `wifi_disable_attempts`
+retains command exit codes, fixed error classifications and timing. The bounded
+`setup_history` retains the observed Wi-Fi service state, legacy `wifi_on` setting
+and active default network, so a rejected request and a later state change can
+be investigated. Full Wi-Fi status/SSID information and connectivity dumps are
+not saved.
 
 ### Android connection diagnostics
 

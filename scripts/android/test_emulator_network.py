@@ -22,7 +22,8 @@ def connectivity_dump(network=101, interface='eth0', route=True):
 
 
 class EmulatorNetworkTests(unittest.TestCase):
-    def run_readiness(self, responses, interface='eth0', networks=None, wifi=None, disable_wifi=False, setup_code=0):
+    def run_readiness(self, responses, interface='eth0', networks=None, wifi=None, disable_wifi=False,
+                      setup_code=0, setup_text='', services=None, reconcile_after=None):
         self.clock = 0.0
         self.observations = []
         pending = iter(responses)
@@ -31,19 +32,31 @@ class EmulatorNetworkTests(unittest.TestCase):
         last_network = connectivity_dump()
         pending_wifi = iter(wifi or ['0'])
         last_wifi = '0'
+        pending_services = iter(services if services is not None else
+                                [('Wifi is disabled' if value == '0' else 'Wifi is enabled') for value in (wifi or ['0'])])
+        last_service = 'Wifi is disabled'
         self.commands = []
 
         def query(command, **kwargs):
-            nonlocal last, last_network, last_wifi
+            nonlocal last, last_network, last_wifi, last_service
             self.commands.append(command)
             if command[-3:] == ['svc', 'wifi', 'disable']:
-                return subprocess.CompletedProcess(command, setup_code, '', '')
+                return subprocess.CompletedProcess(command, setup_code, setup_text, '')
             if command[-2:] == ['dumpsys', 'connectivity']:
                 last_network = next(pending_networks, last_network)
                 response = last_network
+                if reconcile_after is not None:
+                    count = sum(cmd[-3:] == ['svc', 'wifi', 'disable'] for cmd in self.commands)
+                    response = connectivity_dump(interface='eth0' if count >= reconcile_after else 'wlan0')
             elif command[-4:] == ['settings', 'get', 'global', 'wifi_on']:
                 last_wifi = next(pending_wifi, last_wifi)
                 response = last_wifi
+            elif command[-3:] == ['cmd', 'wifi', 'status']:
+                last_service = next(pending_services, last_service)
+                response = last_service
+                if reconcile_after is not None:
+                    count = sum(cmd[-3:] == ['svc', 'wifi', 'disable'] for cmd in self.commands)
+                    response = 'Wifi is disabled' if count >= reconcile_after else 'Wifi is enabled'
             else:
                 if interface:
                     self.assertEqual(command[-2:], ['dev', interface])
@@ -156,3 +169,48 @@ class EmulatorNetworkTests(unittest.TestCase):
         self.assertIsNone(module.default_network('Active default network: 999\n' + connectivity_dump().split('\n', 1)[1]))
         self.assertIsNone(module.default_network('Active default network: 101\nNetwork history:\n' +
                                                 '  NetworkAgentInfo{network{101} lp{{InterfaceName: eth0}}}'))
+
+    def test_successful_shell_exit_does_not_mean_wifi_disabled_and_setup_is_reconciled(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], disable_wifi=True, reconcile_after=2)
+        self.assertIsNone(error)
+        self.assertTrue(state['ready'])
+        self.assertEqual(len(state['wifi_disable_attempts']), 2)
+        self.assertGreaterEqual(state['wifi_disable_attempts'][1]['elapsed_ms'], 5000)
+        self.assertEqual(state['setup_history'][0]['wifi_service']['state'], 'enabled')
+        self.assertEqual(state['setup_history'][-1]['wifi_service']['state'], 'disabled')
+        self.assertEqual(state['default_network']['interface'], 'eth0')
+
+    def test_persistent_enabled_state_fails_with_command_and_state_history(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], disable_wifi=True,
+                                          networks=[connectivity_dump(interface='wlan0')], wifi=['1'])
+        self.assertIsNotNone(error)
+        self.assertFalse(state['ready'])
+        self.assertLessEqual(self.clock, 30)
+        self.assertEqual(len(state['wifi_disable_attempts']), 6)
+        self.assertTrue(all(a['exit_code'] == 0 for a in state['wifi_disable_attempts']))
+        self.assertEqual(state['setup_history'][-1]['wifi_setting']['value'], '1')
+        self.assertEqual(state['setup_history'][-1]['wifi_service']['state'], 'enabled')
+        self.assertLessEqual(len(state['setup_history']), 60)
+
+    def test_wifi_service_and_persisted_state_must_both_confirm_disabled(self):
+        for setting, service, expected in [('0', 'Wifi is enabled', False),
+                                           ('1', 'Wifi is disabled', False),
+                                           ('0', 'Wifi is disabled', True),
+                                           ('0', 'service unavailable', False)]:
+            state, error = self.run_readiness(['inet 10.0.2.15/24'], disable_wifi=True,
+                                              wifi=[setting], services=[service])
+            self.assertEqual(state['ready'], expected)
+            self.assertEqual(error is None, expected)
+
+    def test_wifi_details_are_not_saved_and_zero_exit_error_is_not_accepted(self):
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], disable_wifi=True,
+                                          services=['Wifi is disabled\nSECRET_SSID SECRET_PASSWORD'])
+        self.assertIsNone(error)
+        self.assertNotIn('SECRET', json.dumps(state))
+        state, error = self.run_readiness(['inet 10.0.2.15/24'], disable_wifi=True,
+                                          setup_text='SecurityException: Permission denied SECRET')
+        self.assertIsNotNone(error)
+        self.assertFalse(state['ready'])
+        self.assertEqual(state['wifi_disable_attempts'][0]['exit_code'], 0)
+        self.assertEqual(state['wifi_disable_attempts'][0]['errors'], ['permission_denied', 'security_exception'])
+        self.assertNotIn('SECRET', json.dumps(state))

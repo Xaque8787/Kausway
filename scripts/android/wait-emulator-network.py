@@ -44,21 +44,26 @@ def default_network(text):
     return None
 
 
+def wifi_service_state(text):
+    state = re.search(r'^Wifi is (enabled|disabled)\s*$', text, re.MULTILINE)
+    return state[1] if state else None
+
+
+def command_status(result):
+    # Fixed error classifications only: arbitrary command output is not saved.
+    text = (result.stdout + result.stderr).lower()
+    return {'exit_code': result.returncode, 'errors': [name for name, marker in (
+        ('permission_denied', 'permission denied'), ('security_exception', 'securityexception'),
+        ('operation_failed', 'operation failed'), ('service_unavailable', "can't find service"),
+    ) if marker in text]}
+
+
 def wait_for_network(output, interface=None, stable_seconds=3, disable_wifi=False):
     if disable_wifi and interface != 'eth0':
         raise ValueError('--disable-wifi requires --interface eth0')
-    if disable_wifi:
-        try:
-            result = subprocess.run(['adb', '-e', 'shell', 'svc', 'wifi', 'disable'],
-                                    capture_output=True, text=True, timeout=5)
-            setup = {'exit_code': result.returncode}
-        except (OSError, subprocess.TimeoutExpired) as error:
-            setup = {'error': type(error).__name__}
-        output.write_text(json.dumps({'ready': False, 'interface': interface,
-                                      'wifi_disable': setup}, indent=2))
-        if setup.get('exit_code') != 0:
-            raise SystemExit('Could not disable emulator Wi-Fi; see network-readiness.json')
-    deadline = time.monotonic() + 30
+    started = time.monotonic()
+    deadline = started + 30
+    attempts, history = [], []
     command = ['ip', '-4', 'address', 'show']
     if interface:
         command += ['dev', interface]
@@ -66,9 +71,25 @@ def wait_for_network(output, interface=None, stable_seconds=3, disable_wifi=Fals
         return subprocess.run(['adb', '-e', 'shell', *arguments], text=True, capture_output=True,
                               timeout=min(3, max(0.1, deadline - time.monotonic())))
 
+    def request_wifi_disable():
+        try:
+            result = query(['svc', 'wifi', 'disable'])
+            attempt = command_status(result)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            attempt = {'error': type(error).__name__}
+        attempt['elapsed_ms'] = round((time.monotonic() - started) * 1000)
+        attempts.append(attempt)
+        return attempt.get('exit_code') == 0 and not attempt.get('errors')
+
+    if disable_wifi and not request_wifi_disable():
+        output.write_text(json.dumps({'ready': False, 'interface': interface,
+                                      'wifi_disable_attempts': attempts}, indent=2))
+        raise SystemExit('Could not request emulator Wi-Fi disable; see network-readiness.json')
+    last_request = time.monotonic()
     previous, stable_since = (), None
     while time.monotonic() < deadline:
         network, wifi_disabled, query_error = None, None, None
+        setting, service = None, None
         try:
             result = query(command)
             last = result.stdout + result.stderr
@@ -79,7 +100,13 @@ def wait_for_network(output, interface=None, stable_seconds=3, disable_wifi=Fals
                     network = default_network(result.stdout)
             if disable_wifi:
                 result = query(['settings', 'get', 'global', 'wifi_on'])
-                wifi_disabled = result.returncode == 0 and result.stdout.strip() == '0'
+                value = result.stdout.strip()
+                setting = {**command_status(result), 'value': value if value in ('0', '1', '2', '3', 'null') else 'unrecognized'}
+                result = query(['cmd', 'wifi', 'status'])
+                state = wifi_service_state(result.stdout) if result.returncode == 0 else None
+                service = {**command_status(result), 'state': state}
+                wifi_disabled = (state == 'disabled' and setting['exit_code'] == 0
+                                 and setting['value'] == '0') if state else None
         except (OSError, subprocess.TimeoutExpired) as error:
             query_error, addresses = type(error).__name__, ()
             last = 'ADB query failed: ' + query_error
@@ -95,10 +122,23 @@ def wait_for_network(output, interface=None, stable_seconds=3, disable_wifi=Fals
         previous = identity
         elapsed = 0 if stable_since is None else now - stable_since
         ready = eligible and elapsed >= stable_seconds
+        if disable_wifi:
+            history.append({'elapsed_ms': round((now - started) * 1000), 'default_network': network,
+                            'wifi_setting': setting, 'wifi_service': service, 'query_error': query_error})
+        request_failed = False
+        needs_disable = wifi_disabled is not True or (network is not None and network['interface'] == 'wlan0')
+        if disable_wifi and needs_disable and now - last_request >= 5 and now < deadline:
+            # Android boot-time initialization can race a successful shell request.
+            # This reconciles setup only, before any host/client or pairing test.
+            request_failed = not request_wifi_disable()
+            last_request = time.monotonic()
         output.write_text(json.dumps({'ready': ready, 'interface': interface,
                                       'default_network': network, 'wifi_disabled': wifi_disabled,
+                                      'wifi_disable_attempts': attempts, 'setup_history': history[-60:],
                                       'query_error': query_error, 'stable_seconds': stable_seconds,
                                       'observed_stable_seconds': elapsed, 'addresses': last}, indent=2))
+        if request_failed:
+            raise SystemExit('Could not request emulator Wi-Fi disable; see network-readiness.json')
         if ready:
             print('Emulator IPv4 address and requested default interface are stable and ready.')
             return

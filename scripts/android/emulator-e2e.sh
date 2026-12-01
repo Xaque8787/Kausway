@@ -48,7 +48,7 @@ PYDIAG
   for log in host origin udp; do
     [ ! -f "$work/$log.log" ] || cp "$work/$log.log" "$diagnostics/$log.log"
   done
-  tail -n 100 "$work/host.log" || true
+  if [ -f "$work/host.log" ]; then tail -n 100 "$work/host.log" || true; fi
   rm -rf "$work"
   exit "$result"
 }
