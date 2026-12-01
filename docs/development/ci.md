@@ -77,6 +77,48 @@ usable IPv4 interface by default. Set `KAUSWAY_EMULATOR_INTERFACE=eth0` to requi
 the same interface as CI. Failure diagnostics include the requested interface,
 observed stability duration and last address-query output.
 
+### Android connection diagnostics
+
+CI sets `KAUSWAY_ANDROID_DIAGNOSTICS=1` for the emulator fixture. This enables an
+internal JNI diagnostic hook from the SDK's instrumentation tests. Normal SDK
+initialization leaves it disabled; the public Kotlin API and pairing timeout are
+unchanged. There are no new dependency versions or automatic test retries.
+
+Download `android-sdk-test-results-<sha>-run<id>-attempt<n>` and inspect
+`android-emulator-diagnostics/all/` for the phone or `companion-tv/` for TV:
+
+- `native-events.log` and `native-events-final.log`: native Iroh/QUIC event
+  locations, classified socket errors, socket addresses, native operation
+  boundaries and SDK test stages. Android network callbacks also record the
+  active network, interface, addresses and routes at the time of the event.
+- `host.log`: host-side connection/handshake diagnostics from the fixture.
+- `host-udp-metadata.jsonl`: source/destination IPs and ports, timestamps and UDP
+  lengths for the host's advertised listener ports. Compare this with the echo
+  probe: it observes traffic at the actual Iroh ports.
+- `environment.json`: commit/run identity, runner image, emulator/Android/ADB
+  versions and host/JNI library hashes for comparisons between runs.
+- `observer-status.json` and `*-status.log`: collection failures, missing tools
+  or permissions, and observer exit status. A missing capture is not evidence
+  that no packets arrived.
+
+The native logger drops raw messages, application payloads, URLs, error text and
+span fields. It records allowlisted network fields and fixed error categories,
+with event source locations for looking up the corresponding upstream code.
+Packet capture is restricted to the host UDP ports and persists only parsed
+headers/lengths, not payloads or pcap files. Native output is capped at 10,000
+events; packet capture is capped at 5,000 packets or ten minutes. Existing test
+failures retain their original exit status even if collection is unavailable.
+
+For a local emulator, enable the same collection with:
+
+```sh
+KAUSWAY_ANDROID_DIAGNOSTICS=1 bash scripts/android/emulator-e2e.sh
+```
+
+The packet observer uses `tcpdump`, with noninteractive `sudo` where needed.
+CI installs it if missing. Local collection reports unavailable capture tools or
+permissions in its status files while retaining the test's own result.
+
 ## Download artifacts
 
 Open **Actions → Build Validation → desired commit → Artifacts**. Artifact names

@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Before
 import org.junit.runner.RunWith
 import android.util.Log
 import android.util.Base64
@@ -30,9 +31,50 @@ import java.net.URL
 
 @RunWith(AndroidJUnit4::class)
 class ClientLifecycleTest {
+    private fun diagnosticsEnabled() = InstrumentationRegistry.getArguments().getString("kauswayDiagnostics") == "true"
+
+    @Before fun enableDiagnosticsWhenRequested() {
+        if (!diagnosticsEnabled()) return
+        val reply = JSONObject(NativeBridge.invoke(0, "enableTestDiagnostics", ""))
+        check(reply.getBoolean("ok") && reply.getJSONObject("value").getBoolean("enabled")) {
+            "Requested native diagnostics could not be enabled"
+        }
+        logNetwork("before_test")
+    }
+
+    private fun logNetwork(reason: String, network: Network? = null, properties: LinkProperties? = null) {
+        if (!diagnosticsEnabled()) return
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val active = connectivity.activeNetwork
+        val selected = network ?: active
+        val links = properties ?: selected?.let { connectivity.getLinkProperties(it) }
+        val capabilities = selected?.let { connectivity.getNetworkCapabilities(it) }
+        val record = JSONObject().put("event", "android_network").put("reason", reason)
+            .put("elapsed_ms", android.os.SystemClock.elapsedRealtime())
+            .put("network", selected?.networkHandle ?: JSONObject.NULL)
+            .put("active_network", active?.networkHandle ?: JSONObject.NULL)
+            .put("interface", links?.interfaceName ?: JSONObject.NULL)
+            .put("addresses", JSONArray(links?.linkAddresses?.map { it.toString() } ?: emptyList<String>()))
+            .put("routes", JSONArray(links?.routes?.map { route -> JSONObject()
+                .put("destination", route.destination.toString())
+                .put("gateway", route.gateway?.hostAddress ?: JSONObject.NULL) } ?: emptyList<JSONObject>()))
+            .put("validated", capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false)
+        Log.i("KauswayFixture", record.toString())
+    }
+
+    private fun logStage(name: String, outcome: String) {
+        if (diagnosticsEnabled()) Log.i("KauswayFixture", JSONObject().put("event", "sdk_stage")
+            .put("stage", name).put("outcome", outcome)
+            .put("elapsed_ms", android.os.SystemClock.elapsedRealtime()).toString())
+    }
+
     private suspend fun <T> stage(name: String, action: suspend () -> T): T = try {
-        action()
+        logStage(name, "begin")
+        action().also { logStage(name, "ok") }
     } catch (error: Exception) {
+        logStage(name, if (error is KauswayException) error.code.name else error.javaClass.simpleName)
+        logNetwork("stage_failed")
         val detail = if (error is KauswayException) "${error.code}: ${error.message}"
             else "${error.javaClass.simpleName}: ${error.message}"
         throw AssertionError("Android SDK stage failed: $name ($detail)", error)
@@ -145,9 +187,11 @@ class ClientLifecycleTest {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val changes = Channel<Unit>(Channel.CONFLATED)
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { changes.trySend(Unit) }
-            override fun onLost(network: Network) { changes.trySend(Unit) }
-            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) { changes.trySend(Unit) }
+            override fun onAvailable(network: Network) { logNetwork("available", network); changes.trySend(Unit) }
+            override fun onLost(network: Network) { logNetwork("lost", network); changes.trySend(Unit) }
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+                logNetwork("link_properties", network, properties); changes.trySend(Unit)
+            }
         }
         val monitor = launch { for (change in changes) stage("network refresh") { client.notifyNetworkChange() } }
         var registered = false

@@ -1,4 +1,5 @@
 //! Private JNI adapter. The public Android API is the typed Kotlin wrapper.
+mod diagnostics;
 use jni::{
     JNIEnv,
     objects::{JObject, JString},
@@ -62,6 +63,19 @@ fn proxy_options(argument: &str) -> Result<(std::net::SocketAddr, bool), Error> 
     Ok((([127, 0, 0, 1], options.port).into(), options.protect_url))
 }
 fn invoke(handle: i64, operation: &str, argument: &str) -> Result<Value, Error> {
+    if handle == 0 && operation == "enableTestDiagnostics" {
+        diagnostics::enable().map_err(|_| {
+            Error::Configuration("native test diagnostics subscriber unavailable".into())
+        })?;
+        return Ok(json!({"enabled": true}));
+    }
+    diagnostics::operation(operation, "begin");
+    let result = invoke_operation(handle, operation, argument);
+    diagnostics::operation(operation, result.as_ref().err().map_or("ok", Error::code));
+    result
+}
+
+fn invoke_operation(handle: i64, operation: &str, argument: &str) -> Result<Value, Error> {
     if operation == "initialize" {
         let config: Value = serde_json::from_str(argument)
             .map_err(|_| Error::Configuration("invalid configuration".into()))?;

@@ -6,11 +6,19 @@ mode=${1:-all}
 case "$mode" in all|companion|companion-tv) ;; *) echo "Expected all, companion or companion-tv" >&2; exit 2 ;; esac
 work=$(mktemp -d)
 pids=()
+observer_pid=
+diagnostic_args=()
 diagnostics="$root/dist/android-emulator-diagnostics/$mode"
 mkdir -p "$diagnostics"
 cleanup() {
+  result=$?
+  trap - EXIT
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  if [ -n "$observer_pid" ]; then
+    kill "$observer_pid" 2>/dev/null || true
+    wait "$observer_pid" 2>/dev/null || true
+  fi
   # Only network metadata and our explicit fixture log tag; never full logcat/runner arguments.
   python3 - "$diagnostics" "$work/host/endpoint-addr.json" <<'PYDIAG'
 import json, subprocess, sys
@@ -27,6 +35,7 @@ commands = {
     'emulator-addresses.txt': ['adb', '-e', 'shell', 'ip', 'address', 'show'],
     'emulator-routes.txt': ['adb', '-e', 'shell', 'ip', 'route', 'show'],
     'emulator-fixture.log': ['adb', '-e', 'logcat', '-d', '-s', 'KauswayFixture:I', '*:S'],
+    'native-events-final.log': ['adb', '-e', 'logcat', '-d', '-s', 'KauswayNative:I', 'KauswayFixture:I', '*:S'],
 }
 for name, command in commands.items():
     try:
@@ -41,6 +50,7 @@ PYDIAG
   done
   tail -n 100 "$work/host.log" || true
   rm -rf "$work"
+  exit "$result"
 }
 trap cleanup EXIT
 readiness=(python3 "$root/scripts/android/wait-emulator-network.py" --output "$diagnostics/network-readiness.json")
@@ -55,6 +65,10 @@ pids+=($!)
 # Isolate the fixture from configuration left by earlier validation steps.
 export KAUSWAY_CONFIG="$work/config.toml"
 export KAUSWAY_RELAY_URL=none
+if [ "${KAUSWAY_ANDROID_DIAGNOSTICS:-0}" = 1 ]; then
+  diagnostic_args+=("-Pandroid.testInstrumentationRunnerArguments.kauswayDiagnostics=true")
+  export RUST_LOG='kausway_host=debug,kausway_transport=debug,iroh::endpoint=debug,iroh::socket=debug,netwatch=debug,noq_udp=debug'
+fi
 bin="${CARGO_TARGET_DIR:-$root/rust/target}/debug/kausway-host"
 "$bin" serve --data-dir "$work/host" --origin http://127.0.0.1:18096 --control-listen off > "$work/host.log" 2>&1 &
 pids+=($!)
@@ -70,6 +84,17 @@ with open(sys.argv[1]) as source:
     address = json.load(source)
 print(json.dumps({"addrs": address.get("addrs", [])}, indent=2))
 PYADDR
+if [ "${KAUSWAY_ANDROID_DIAGNOSTICS:-0}" = 1 ]; then
+  python3 "$root/scripts/android/emulator-diagnostics.py" --directory "$diagnostics" \
+    --endpoint "$work/host/endpoint-addr.json" --host "$bin" --ready "$work/observer-ready.json" \
+    > "$diagnostics/observer-launch.log" 2>&1 &
+  observer_pid=$!
+  for _ in $(seq 1 50); do
+    [ -s "$work/observer-ready.json" ] && break
+    kill -0 "$observer_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+fi
 # Check bidirectional, QUIC-sized UDP separately from authentication and proxying.
 python3 "$root/scripts/android/emulator-udp-probe.py" \
   --ready "$work/udp-ready.json" --stats "$diagnostics/udp-probe.json" > "$work/udp.log" 2>&1 &
@@ -100,7 +125,7 @@ cd "$root/sdks/android"
 if [ "$mode" != companion ]; then
   invite=$("$bin" invite --data-dir "$work/host" --label 'Android SDK integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
   ./gradlew :kausway-client:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite" \
-    "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=$probe_routes"
+    "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=$probe_routes" "${diagnostic_args[@]}"
 fi
 # A separate invitation: the SDK test has already consumed its single-use token.
 invite=$("$bin" invite --data-dir "$work/host" --label 'Android companion integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
