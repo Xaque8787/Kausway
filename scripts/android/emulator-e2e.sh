@@ -62,6 +62,9 @@ if [ -n "${KAUSWAY_EMULATOR_INTERFACE:-}" ]; then
   fi
 fi
 "${readiness[@]}"
+# Select the real runner route once for both invitations and the echo preflight.
+runner_ip=$(python3 "$root/scripts/android/rewrite-emulator-invite.py" \
+  --select-runner-route "$diagnostics/invitation-route.json")
 mkdir -p "$work/www"
 head -c 1048576 /dev/urandom > "$work/www/movie.bin"
 python3 "$root/scripts/ci/range-origin.py" 18096 "$work/www" > "$work/origin.log" 2>&1 &
@@ -108,18 +111,11 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 test -s "$work/udp-ready.json"
-probe_routes=$(python3 - "$work/udp-ready.json" "$diagnostics/host-routes.json" <<'PYPROBE'
-import ipaddress, json, sys
+probe_routes=$(python3 - "$work/udp-ready.json" "$runner_ip" <<'PYPROBE'
+import json, sys
 from pathlib import Path
 port = json.loads(Path(sys.argv[1]).read_text())['port']
-hosts = ['10.0.2.2']
-for route in json.loads(Path(sys.argv[2]).read_text())['addrs']:
-    if 'Ip' not in route:
-        continue
-    address = ipaddress.ip_address(route['Ip'].rsplit(':', 1)[0].strip('[]'))
-    if address.version == 4 and not (address.is_loopback or address.is_unspecified or address.is_multicast) and str(address) not in hosts:
-        hosts.append(str(address))
-print(','.join(f'{host}:{port}' for host in hosts[:8]))
+print(f'{sys.argv[2]}:{port}')
 PYPROBE
 )
 # Translate address hints in the invitation; do not race the host's address-file writer.
@@ -127,10 +123,10 @@ cd "$root/sdks/android"
 # Phone and TV both verify app-side UDP reachability and the native SDK before
 # testing the companion service. "companion" remains an isolated local rerun.
 if [ "$mode" != companion ]; then
-  invite=$("$bin" invite --data-dir "$work/host" --label 'Android SDK integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
+  invite=$("$bin" invite --data-dir "$work/host" --label 'Android SDK integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py" --runner-ip "$runner_ip")
   ./gradlew :kausway-client:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite" \
     "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=$probe_routes" "${diagnostic_args[@]}"
 fi
 # A separate invitation: the SDK test has already consumed its single-use token.
-invite=$("$bin" invite --data-dir "$work/host" --label 'Android companion integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py")
+invite=$("$bin" invite --data-dir "$work/host" --label 'Android companion integration' | python3 "$root/scripts/android/rewrite-emulator-invite.py" --runner-ip "$runner_ip")
 ./gradlew :companion:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.kauswayInvite=$invite"

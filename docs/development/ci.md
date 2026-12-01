@@ -81,8 +81,18 @@ The tests still use real UDP/Iroh connections, check 1200-byte UDP reachability,
 and exercise SDK network-refresh and pairing-cancellation calls. They do not
 automatically retry failed pairing or extend its deadline. Physical Wi-Fi/mobile
 handover remains a separate device acceptance test.
-The UDP preflight requires at least one successful route; timeouts to additional
-unreachable hints, such as a Docker bridge address, are recorded in its log.
+The fixture selects the runner's IPv4 source/interface with a kernel route lookup
+(no packet is sent by that lookup). Both SDK and companion test invitations retain
+only that real address and its advertised UDP listener port. The host identity,
+token and other invitation fields are preserved. An absent or ambiguous advertised
+listener fails setup; it does not fall back to another address.
+
+This isolates the emulator's UDP return mapping from simultaneous probes through
+the special `10.0.2.2` alias, runner address and Docker bridge. The 1200-byte UDP
+preflight must succeed through the same selected runner address. This is a
+fixture-only experiment: it does not change normal invitation generation or
+production client address selection. It does not by itself prove the cause of
+the intermittent handshake timeout.
 
 For a manually started emulator, `scripts/android/emulator-e2e.sh` accepts any
 usable IPv4 interface by default. Set `KAUSWAY_EMULATOR_INTERFACE=eth0` to require
@@ -112,6 +122,9 @@ Download `android-sdk-test-results-<sha>-run<id>-attempt<n>` and inspect
   boundaries and SDK test stages. Android network callbacks also record the
   active network, interface, addresses and routes at the time of the event.
 - `host.log`: host-side connection/handshake diagnostics from the fixture.
+- `invitation-route.json`: selected runner interface and IPv4 address; compare
+  with the original advertised addresses in `host-routes.json`. Invitations and
+  authorization tokens are not copied into these files.
 - `host-udp-metadata.jsonl`: source/destination IPs and ports, timestamps and UDP
   lengths for the host's advertised listener ports. Compare this with the echo
   probe: it observes traffic at the actual Iroh ports.

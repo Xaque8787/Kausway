@@ -131,20 +131,33 @@ class DiagnosticsTests(unittest.TestCase):
                       'if "--ready" in args: Path(args[args.index("--ready")+1]).write_text(json.dumps({"port":1234}))\n'
                       'if "--data-dir" in args:\n'
                       ' p=Path(args[args.index("--data-dir")+1]);p.mkdir(exist_ok=True);'
-                      '(p/"endpoint-addr.json").write_text(json.dumps({"addrs":[{"Ip":"127.0.0.1:1234"}]}))\n'
-                      'if "invite" in args: print("kausway://invite/FIXTURE");sys.exit(0)\n'
+                      '(p/"endpoint-addr.json").write_text(json.dumps({"addrs":[{"Ip":"10.1.0.4:1234"},{"Ip":"172.17.0.1:1234"}]}))\n'
+                      'if "invite" in args:\n'
+                      ' import base64\n'
+                      ' doc={"v":1,"token":"fixture-token","addr":{"id":"fixture-host","addrs":[{"Ip":"10.1.0.4:1234"},{"Ip":"172.17.0.1:1234"}]}}\n'
+                      ' print("kausway://invite/"+base64.urlsafe_b64encode(json.dumps(doc).encode()).decode().rstrip("="));sys.exit(0)\n'
                       'if "--ready" in args or "serve" in args or "--directory" in args: time.sleep(60)\n')
             for name in ['wait-emulator-network.py', 'emulator-udp-probe.py', 'emulator-diagnostics.py']:
                 (scripts / name).write_text(writer)
-            (scripts / 'rewrite-emulator-invite.py').write_text('import sys\nprint(sys.stdin.read())\n')
+            (scripts / 'rewrite-emulator-invite.py').write_bytes(Path(__file__).with_name('rewrite-emulator-invite.py').read_bytes())
             (root / 'scripts/ci/range-origin.py').write_text('import time\ntime.sleep(60)\n')
             binary.write_text('#!/usr/bin/env python3\n' + writer)
             binary.chmod(0o755)
             adb = shim / 'adb'
             adb.write_text('#!/bin/sh\nexit 0\n')
             adb.chmod(0o755)
+            ip = shim / 'ip'
+            ip.write_text('#!/bin/sh\nprintf \'[{"dev":"eth0","prefsrc":"10.1.0.4"}]\\n\'\n')
+            ip.chmod(0o755)
             gradle = sdk / 'gradlew'
-            gradle.write_text('#!/bin/sh\nexit 37\n')
+            gradle.write_text('#!/usr/bin/env python3\nimport sys,json,base64\n'
+                              'invite=next(arg.split("=",1)[1] for arg in sys.argv if "kauswayInvite=" in arg)\n'
+                              'payload=invite.split("/invite/",1)[1]\n'
+                              'doc=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))\n'
+                              'assert doc["addr"]["addrs"]==[{"Ip":"10.1.0.4:1234"}]\n'
+                              'assert doc["token"]=="fixture-token"\n'
+                              'assert "-Pandroid.testInstrumentationRunnerArguments.kauswayUdpProbe=10.1.0.4:1234" in sys.argv\n'
+                              'sys.exit(37)\n')
             gradle.chmod(0o755)
             env = {**os.environ, 'CARGO_TARGET_DIR': str(root / 'target'),
                    'PATH': str(shim) + os.pathsep + os.environ['PATH'], 'KAUSWAY_ANDROID_DIAGNOSTICS': '1'}
