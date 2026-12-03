@@ -204,5 +204,6 @@ missing/wrong manager, stopped/unreachable host, application policy, failed rest
 revision conflicts, credential exclusion, invitation/pairing/revocation/cancellation,
 listener changes, launch overrides and live apply.
 
-Linux is validated in this phase. Windows/macOS native validation remains deferred
-to their build workflows, and Windows manager IPC is still unimplemented.
+The admin/manager scenario matrix remains Linux-only. Standalone host supervision
+also has native macOS/Windows runner coverage; see [native hosts](native-hosts.md).
+Windows manager IPC is still unimplemented.

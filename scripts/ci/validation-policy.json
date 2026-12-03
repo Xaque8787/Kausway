@@ -6,7 +6,7 @@
     "msrv": "Minimum supported Rust version",
     "plugin": "Jellyfin build, tests and development package",
     "docker": "Jellyfin image build and smoke test",
-    "binaries": "Linux and Android binary artifacts",
+    "binaries": "Linux/Android binaries and native macOS/Windows host artifacts",
     "android_sdk": "Android SDK build, consumer and emulator tests",
     "apple_sdk": "Apple SDK libraries, Swift consumer and simulator tests",
     "containers": "AMD64/ARM64 suite images and embedding tests",

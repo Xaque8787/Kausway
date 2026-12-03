@@ -76,6 +76,12 @@ jobs:
             --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/development-artifacts"
       - name: Verify clean extraction, defaults, persistence and component archives
         run: python3 scripts/ci/development-package-smoke.py "$RUNNER_TEMP/development-artifacts" --run
+      - name: Shared host supervision regression
+        run: |
+          python3 scripts/ci/native-host-smoke.py \
+            --host "rust/target/${{ matrix.target }}/release/kausway-host" \
+            --client "rust/target/${{ matrix.target }}/release/kausway-test-client" \
+            --work "$RUNNER_TEMP/linux-host-supervision"
       - uses: actions/upload-artifact@v4
         with:
           name: development-kausway-${{ needs.validate.outputs.build_id }}-${{ matrix.target }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
@@ -144,3 +150,94 @@ jobs:
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
+
+  desktop-host:
+    name: Standalone host (${{ matrix.target }})
+    needs: validate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            architecture: arm64
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+            architecture: x86_64
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+            architecture: x86_64
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      NATIVE_TARGET: ${{ matrix.target }}
+      NATIVE_ARCH: ${{ matrix.architecture }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Rust and confirm native execution architecture
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$NATIVE_TARGET"
+          python -c 'import os,platform; expected=os.environ["NATIVE_ARCH"]; actual=platform.machine().lower(); assert actual in ({"arm64","aarch64"} if expected=="arm64" else {"amd64","x86_64"}), (expected,actual)'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: development-native-host-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}-static-crt-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Host and storage regression tests
+        working-directory: rust
+        run: cargo +"$RUST_TOOLCHAIN" test --locked --target "$NATIVE_TARGET" -p kausway-host -p kausway-config --lib
+      - name: Build release host and internal acceptance client
+        working-directory: rust
+        run: cargo +"$RUST_TOOLCHAIN" build --release --locked --target "$NATIVE_TARGET" -p kausway-host --bins
+      - name: Ad hoc sign final macOS host
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --sign - --digest-algorithm=sha256 "rust/target/$NATIVE_TARGET/release/kausway-host"
+          codesign --verify --strict --verbose=2 "rust/target/$NATIVE_TARGET/release/kausway-host"
+      - name: Capture target dependency metadata
+        working-directory: rust
+        run: cargo +"$RUST_TOOLCHAIN" metadata --locked --format-version 1 --filter-platform "$NATIVE_TARGET" > "$RUNNER_TEMP/metadata.json"
+      - name: Package and verify host-only download
+        run: |
+          python scripts/packaging/package-development.py \
+            --binary-dir "rust/target/$NATIVE_TARGET/release" \
+            --metadata "$RUNNER_TEMP/metadata.json" --target "$NATIVE_TARGET" \
+            --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/development-artifacts"
+          python scripts/ci/development-package-smoke.py "$RUNNER_TEMP/development-artifacts"
+      - name: Accept extracted host without an interactive console
+        run: |
+          python scripts/ci/test-native-package.py \
+            --artifacts "$RUNNER_TEMP/development-artifacts" \
+            --client "rust/target/$NATIVE_TARGET/release/kausway-test-client" \
+            --work "$RUNNER_TEMP/native-host-acceptance"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: development-kausway-${{ needs.validate.outputs.build_id }}-${{ matrix.target }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/development-artifacts/*
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - name: Preserve native acceptance diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-host-diagnostics-${{ matrix.target }}-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-host-acceptance/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14

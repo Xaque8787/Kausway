@@ -2,8 +2,10 @@
 
 These are development artifacts from the source branch/commit recorded in the
 manifest, not a published release.
-Suite archives include manager, host and admin only. Download the CLI client from
+Combined Linux Suite archives include manager, host and admin only. Download the CLI client from
 its separate client archive; Android likewise has separate host/client archives.
+macOS ARM64/Intel and Windows x64 downloads contain only the host, on the Suite track.
+See [native hosts](docs/operations/native-hosts.md) for startup, supervision and trust.
 `BUILD-INFO.json` records the exact commit, platform, base version, included
 executables and payload checksums. Binaries report their suite or client release
 version; per-binary versions and the commit identify the development build. No Node or Rust runtime
@@ -21,7 +23,7 @@ cd kausway-suite-<development-id>-<target>
 ```
 
 GitHub Actions wraps downloaded artifacts in a ZIP. The payload inside that
-wrapper is `.tar.gz`; executable permissions are preserved in the tar archive.
+wrapper is `.tar.gz` (Windows host: `.zip`). Tar archives preserve executable modes.
 Choose an archive matching the OS, CPU architecture and runtime listed in
 `docs/operations/development-binaries.md`. Android packages contain only the host
 and CLI client and require Android API 24+. Linux binaries are not Android binaries.

@@ -11,6 +11,10 @@ The control API is separate from the device transport (`transport-v1.md`) and is
 - Requests are limited to 16 KiB bodies. Responses are `application/json; charset=utf-8`.
 - Every path is prefixed with the major version, `/v1/`. Breaking changes get `/v2/`, and a host may serve both during a transition. Fields may be added to v1 responses, and clients must ignore unknown fields.
 
+When configured with port `0`, the host writes the allocated socket address to
+`<data-dir>/control-address.json`; it never reports `:0` as the running address.
+The file may outlive the process. Confirm authenticated status and child liveness.
+
 ## Authentication
 
 Every endpoint except `GET /v1/health` requires:
@@ -19,7 +23,7 @@ Every endpoint except `GET /v1/health` requires:
 Authorization: Bearer <control token>
 ```
 
-The token is the trimmed content of `control.token` in the host's data directory. `serve` creates it on first start with 256 random bits and owner-only permissions; an existing file shorter than 32 characters stops `serve` with an error rather than being replaced. Setting `KAUSWAY_CONTROL_TOKEN` (at least 32 characters) uses that value instead, and nothing is written. The host compares SHA-256 digests of the presented and expected tokens, so timing does not reveal how much of a guess matched. A missing or wrong token gets `401`.
+The token is the trimmed content of `control.token` in the host's data directory. `serve` creates it on first start with 256 random bits and owner-only Unix permissions (Windows inherits the data-directory ACL); an existing file shorter than 32 characters stops `serve` with an error rather than being replaced. Setting `KAUSWAY_CONTROL_TOKEN` (at least 32 characters) uses that value instead, and nothing is written. The host compares SHA-256 digests of the presented and expected tokens, so timing does not reveal how much of a guess matched. A missing or wrong token gets `401`.
 
 The plugin, or any embedding server, reads the same file (or is given the same environment variable). Anyone who can read the data directory can manage the host. That is intended: the data directory already holds the host's private key.
 
@@ -55,7 +59,9 @@ Non-2xx responses carry:
 {
   "control_api": 1,
   "transport_protocol": 1,
-  "host_version": "0.3.0",
+  "host_version": "0.6.0",
+  "ready": true,
+  "capabilities": ["shutdown", "dynamic_control_address"],
   "endpoint_id": "2118dc05...",
   "origin": "http://127.0.0.1:8096/",
   "relay": {"mode": "default", "url": null},
@@ -75,10 +81,23 @@ Non-2xx responses carry:
 }
 ```
 
+- `ready` means the local endpoint and control API have started; it does not assert origin health or relay connectivity.
+- `capabilities` advertises optional control API features; older hosts may omit it.
 - `relay.mode` is `default`, `custom`, or `disabled`. `url` is set for `custom`.
 - `relay_connected` is true when the endpoint's current address includes a relay.
 - `policy.relay_transport_only` reports whether this running endpoint was started without IP transports, which is what `relay_only` does at startup.
 - `restart_required` is true when the configured policy needs a restart to take full effect, meaning when switching to or from `relay_only`.
+
+### `POST /v1/shutdown`
+
+Requires the control token. Accepts an empty body or `{}`; other bodies get `400`.
+Replies `202` with `{"accepted":true,"state":"stopping"}` and closes this HTTP
+connection. The host flushes the response before cancelling service, with a bounded
+flush period for stalled callers. Wait for process exit to confirm completion;
+acceptance is not an exit notification. Sessions, endpoint, control connections and
+background work follow the same shutdown path as Unix SIGTERM/Ctrl-C. This also works
+for Windows children started without an interactive console. Clean shutdown exits
+`0`; startup/configuration failures exit nonzero. See [native supervision](../docs/operations/native-hosts.md).
 
 ### `GET /v1/sessions`
 

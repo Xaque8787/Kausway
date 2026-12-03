@@ -35,6 +35,7 @@ Choose archives for the computer running each executable and verify their adjace
 `aarch64-unknown-linux-musl`. Android has separate host/client builds; manager/admin
 are currently Linux components. Suite and client release versions can differ.
 See [download and extraction instructions](docs/getting-started/suite.md).
+The native-host milestone adds [macOS ARM64/Intel and Windows x64 host-only downloads](docs/operations/native-hosts.md) on the Suite track; use development artifacts until the next Suite publication.
 
 ## Binary suite
 

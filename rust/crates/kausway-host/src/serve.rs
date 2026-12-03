@@ -1,4 +1,4 @@
-//! The long-running host: binds the Iroh endpoint and serves paired devices until a stop signal.
+//! The long-running host: binds Iroh and serves devices until a signal or control API shutdown.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,6 +57,7 @@ pub async fn run(
     }
 
     let shutdown = CancellationToken::new();
+    let mut background = tokio::task::JoinSet::new();
     let service = HostService::new(
         config.origin.clone(),
         Arc::new(StateRegistry::new(state.clone())),
@@ -83,44 +84,54 @@ pub async fn run(
                     data_dir: config.data_dir.clone(),
                     startup: config.startup_settings.clone(),
                 });
-        start_control(control, &config.data_dir, context, shutdown.clone()).await?;
+        let listener = control_listener(control, &config.data_dir).await?;
+        background.spawn(serve_control(listener, Arc::new(context), shutdown.clone()));
     }
     if config.relay != RelayChoice::Disabled {
-        tokio::spawn(report_online(endpoint.clone()));
+        background.spawn({
+            let endpoint = endpoint.clone();
+            let shutdown = shutdown.clone();
+            async move {
+                tokio::select! {
+                    _ = shutdown.cancelled() => {}
+                    _ = report_online(endpoint) => {}
+                }
+            }
+        });
     }
-    tokio::spawn(maintain(
+    background.spawn(maintain(
         endpoint.clone(),
         state.clone(),
         config.data_dir.join(ADDR_FILE),
         shutdown.clone(),
     ));
-    let mut rendezvous = tokio::spawn(crate::rendezvous::run(
+    background.spawn(crate::rendezvous::run(
         state,
         endpoint.clone(),
         shutdown.clone(),
         config.rendezvous.clone(),
     ));
-    tokio::spawn(stop_on_signal(shutdown.clone()));
+    background.spawn(stop_on_signal(shutdown.clone()));
 
     serve(endpoint, service, shutdown.clone()).await;
     shutdown.cancel();
-    if tokio::time::timeout(Duration::from_secs(3), &mut rendezvous)
-        .await
-        .is_err()
+    if tokio::time::timeout(Duration::from_secs(3), async {
+        while background.join_next().await.is_some() {}
+    })
+    .await
+    .is_err()
     {
-        rendezvous.abort();
-        let _ = rendezvous.await;
+        background.abort_all();
+        while background.join_next().await.is_some() {}
     }
     info!("host stopped");
     Ok(())
 }
 
-async fn start_control(
+async fn control_listener(
     control: &ControlConfig,
     data_dir: &Path,
-    context: ControlContext,
-    shutdown: CancellationToken,
-) -> Result<(), String> {
+) -> Result<tokio::net::TcpListener, String> {
     let listener = tokio::net::TcpListener::bind(control.listen)
         .await
         .map_err(|error| {
@@ -129,10 +140,10 @@ async fn start_control(
                 control.listen
             )
         })?;
+    let listen = listener.local_addr().map_err(|error| error.to_string())?;
     write_private_atomic(
         &data_dir.join("control-address.json"),
-        &serde_json::to_vec(&serde_json::json!({"listen": control.listen}))
-            .map_err(|e| e.to_string())?,
+        &serde_json::to_vec(&serde_json::json!({"listen": listen})).map_err(|e| e.to_string())?,
     )
     .map_err(|e| format!("could not publish local control listener: {e}"))?;
     let token_source = if control.token.is_some() {
@@ -140,9 +151,8 @@ async fn start_control(
     } else {
         data_dir.join(TOKEN_FILE).display().to_string()
     };
-    info!(listen = %control.listen, token = %token_source, "control API v1 listening");
-    tokio::spawn(serve_control(listener, Arc::new(context), shutdown));
-    Ok(())
+    info!(listen = %listen, token = %token_source, "control API v1 listening");
+    Ok(listener)
 }
 
 async fn report_online(endpoint: Endpoint) {
@@ -212,18 +222,34 @@ async fn stop_on_signal(shutdown: CancellationToken) {
         match signal(SignalKind::terminate()) {
             Ok(mut terminate) => {
                 tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
+                    _ = wait_for_ctrl_c() => {}
                     _ = terminate.recv() => {}
+                    _ = shutdown.cancelled() => return,
                 }
             }
             Err(error) => {
-                warn!(%error, "cannot listen for SIGTERM; only Ctrl-C will stop the host");
-                let _ = tokio::signal::ctrl_c().await;
+                warn!(%error, "cannot listen for SIGTERM; use Ctrl-C or the control API to stop the host");
+                tokio::select! {
+                    _ = wait_for_ctrl_c() => {}
+                    _ = shutdown.cancelled() => return,
+                }
             }
         }
     }
     #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+    tokio::select! {
+        _ = wait_for_ctrl_c() => {}
+        _ = shutdown.cancelled() => return,
+    }
     info!("stop requested, closing sessions");
     shutdown.cancel();
+}
+
+async fn wait_for_ctrl_c() {
+    if let Err(error) = tokio::signal::ctrl_c().await {
+        // A Windows supervisor can start us without a console. Failed signal
+        // registration is not a stop request; the authenticated API still works.
+        warn!(%error, "Ctrl-C unavailable; use the control API to stop this host");
+        std::future::pending::<()>().await;
+    }
 }

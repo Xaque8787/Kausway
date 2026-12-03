@@ -14,7 +14,7 @@ import zipfile
 
 from android_apk import apk_name, sign_apk, verify_payload, verify_signature
 import apple_sdk
-from layout import SUITE, TARGETS, archive_name, assets, groups
+from layout import SUITE, TARGETS, LEGACY_TARGETS, LAYOUT_VERSION, archive_name, archive_root, archive_suffix, assets, groups
 from versions import ROOT, load_release, parse_version, plugin_version
 
 
@@ -161,7 +161,7 @@ def write_inventory(directory, track, release, commit, sources, android_signing=
     wanted = set(assets(track, release))
     if {path.name for path in directory.iterdir()} != wanted:
         raise ValueError('Unexpected/missing release payloads')
-    info = {'format_version': 1, 'state': 'candidate', 'track': track, 'version': release[track]['version'],
+    info = {'format_version': 1, 'layout_version': LAYOUT_VERSION, 'state': 'candidate', 'track': track, 'version': release[track]['version'],
             'source_dirty': any(source.get('source_dirty', True) for source in sources),
             'prerelease': parse_version(release[track]['version']).prerelease is not None, 'commit': commit,
             'sources': sources, 'assets': {name: {'sha256': digest(directory / name), 'size': (directory / name).stat().st_size}
@@ -177,7 +177,7 @@ def write_inventory(directory, track, release, commit, sources, android_signing=
     (directory / 'SHA256SUMS').write_text(''.join(sums))
 
 
-def verify_inventory(directory, track, release, commit=None):
+def verify_inventory(directory, track, release, commit=None, *, allow_legacy=False):
     info = json.loads((directory / 'RELEASE-MANIFEST.json').read_text())
     if info['format_version'] != 1 or info['state'] != 'candidate' or info['track'] != track or info['version'] != release[track]['version']:
         raise ValueError('Release identity mismatch')
@@ -188,7 +188,10 @@ def verify_inventory(directory, track, release, commit=None):
     if track == 'client' and (type(info.get('android_version_code')) is not int or
                               info['android_version_code'] != release['client']['android_version_code']):
         raise ValueError('Android versionCode disagrees with releases.toml')
-    wanted = set(assets(track, release))
+    layout = info.get('layout_version', 1)
+    if track == 'suite' and layout != LAYOUT_VERSION and not (allow_legacy and layout == 1):
+        raise ValueError('Current release layout required; legacy layout allowed only for selected published suites')
+    wanted = set(assets(track, release, layout))
     expected = wanted | {name + '.sha256' for name in wanted} | {'SHA256SUMS', 'RELEASE-MANIFEST.json'}
     if {path.name for path in directory.iterdir()} != expected or set(info['assets']) != wanted:
         raise ValueError('Unexpected/missing release assets')
@@ -208,12 +211,12 @@ def verify_inventory(directory, track, release, commit=None):
     return info
 
 
-def verify_candidate(directory, track, release, commit=None, require_signed=None):
-    info = verify_inventory(directory, track, release, commit)
+def verify_candidate(directory, track, release, commit=None, require_signed=None, *, allow_legacy=False):
+    info = verify_inventory(directory, track, release, commit, allow_legacy=allow_legacy)
     verifier, package = binary_tools()
     binary_hashes = {}
     with tempfile.TemporaryDirectory(prefix='kausway-release-check-') as temporary:
-        for target in TARGETS:
+        for target in (LEGACY_TARGETS if info.get('layout_version', 1) == 1 else TARGETS):
             for owner, component, binaries in groups(target):
                 if owner != track:
                     continue
@@ -286,7 +289,7 @@ def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, 
                 if owner != track:
                     continue
                 candidates = []
-                for index, path in enumerate(inputs.rglob(f'kausway-{component}-*-{target}.tar.gz')):
+                for index, path in enumerate(inputs.rglob(f'kausway-{component}-*-{target}{archive_suffix(target)}')):
                     sums = read_sums(path.with_name(path.name + '.sha256'))
                     if set(sums) != {path.name}:
                         raise ValueError('Wrong adjacent binary checksum')
@@ -299,7 +302,7 @@ def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, 
                 path, manifest = newest(candidates)
                 tree = Path(manifest.pop('_tree'))
                 name = archive_name(component, release[track]['version'], target)
-                new_tree = tree.with_name(name.removesuffix('.tar.gz'))
+                new_tree = tree.with_name(archive_root(name))
                 tree.rename(new_tree)
                 manifest.update({'development': False, 'release_candidate': True, 'build_id': release[track]['version'],
                                  'source_artifact': {'name': path.name, 'sha256': digest(path)}})
@@ -307,8 +310,13 @@ def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, 
                 manifest['files'] = {p.relative_to(new_tree).as_posix(): digest(p) for p in new_tree.rglob('*')
                                      if p.is_file() and p != new_tree / 'BUILD-INFO.json'}
                 (new_tree / 'BUILD-INFO.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-                with tarfile.open(path) as original:
-                    epoch = original.getmembers()[0].mtime
+                if path.suffix == '.zip':
+                    import datetime
+                    with zipfile.ZipFile(path) as original:
+                        epoch = int(datetime.datetime(*original.infolist()[0].date_time, tzinfo=datetime.timezone.utc).timestamp())
+                else:
+                    with tarfile.open(path) as original:
+                        epoch = original.getmembers()[0].mtime
                 package['archive'](new_tree, staged / name, epoch)
                 sources.append({'asset': name, 'input_sha256': digest(path), 'ci': manifest['ci'], 'source_dirty': manifest['source_dirty']})
         kind = 'jellyfin-plugin' if track == 'suite' else 'android-sdk'
@@ -318,7 +326,7 @@ def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, 
                 info = verify_generic(path, kind, commit, run_id, attempt, allow_dirty)
                 candidates.append((path, info))
             source, metadata = newest(candidates)
-            expected_extra = [name for name in assets(track, release) if not any(name.endswith(f'-{target}.tar.gz') for target in TARGETS)
+            expected_extra = [name for name in assets(track, release) if not any(name.endswith(f'-{target}{archive_suffix(target)}') for target in TARGETS)
                               and not (track == 'client' and name == apple_sdk.archive_name(release['client']['version']))]
             for name in expected_extra:
                 if name not in metadata['files']:
@@ -332,7 +340,7 @@ def assemble(inputs, output, track, release, commit, run_id=None, attempt=None, 
                 candidates.append((source, metadata))
             source, metadata = newest(candidates)
             name = apple_sdk.archive_name(release['client']['version'])
-            tree = temp / name.removesuffix('.tar.gz')
+            tree = temp / archive_root(name)
             apple_sdk.promote_tree(source.parent, tree, release, commit)
             package['archive'](tree, staged / name, epoch)
             sources.append({'kind': 'apple-sdk', 'ci': metadata['ci'], 'input_manifest_sha256': digest(source),

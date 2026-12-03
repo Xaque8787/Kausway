@@ -10,11 +10,11 @@ from `releases.toml`. Packaging does not bump or synchronize versions implicitly
 
 | Track | Required payloads |
 | --- | --- |
-| Suite | Linux AMD64/ARM64 suite + individual manager/host/admin archives; Android ARM64/ARMv7 host archives; stable-only Jellyfin ZIP |
-| Client | CLI archives for all four targets; Android AAR, POM, sources JAR, notices archive and README; universal companion APK and usage guide; one Apple SDK archive containing the Swift package and XCFramework |
+| Suite | Linux AMD64/ARM64 suite + individual manager/host/admin archives; Android ARM64/ARMv7 host archives; macOS ARM64/Intel and Windows x64 host-only archives; stable-only Jellyfin ZIP |
+| Client | CLI archives for the four Linux/Android targets; Android AAR, POM, sources JAR, notices archive and README; universal companion APK and usage guide; one Apple SDK archive containing the Swift package and XCFramework |
 | Container | Image descriptor recording index/platform digests, tags, selected suite and source identities; produced by the manual publisher |
 
-Suite archives/images contain only `kausway`, `kausway-host`, and `kausway-admin`.
+Combined Linux Suite archives/images contain only `kausway`, `kausway-host`, and `kausway-admin`.
 The CLI is separate. Android has individual host/client downloads, not a combined
 bundle. Corresponding combined/individual binaries must have identical hashes.
 Native tests combine suite/client binaries only in a disposable test directory.
@@ -29,6 +29,21 @@ SDK sources use the dedicated `kauswayReleaseSourcesJar` task with unique Java/K
 source directories. AGP's automatic source collection previously emitted overlapping
 ZIP records. The normalizer rejects overlaps on every Python build; it does not
 suppress ZIP integrity checks. Distinct records are deduplicated only when identical.
+
+Native desktop target/component mappings require only the host. macOS downloads
+are tarballs, Windows downloads ZIPs. Native CI signs macOS hosts ad hoc before
+hashing/packaging, verifies signatures after extraction, and tests the actual shipped
+host. The Linux publisher verifies Mach-O architecture/system libraries/code-page
+hashes and PE architecture/system DLL imports. Windows builds use a static MSVC CRT;
+third-party runtime DLL dependencies are rejected. No native manager/admin or new
+release track is introduced. See [native hosts](../operations/native-hosts.md).
+
+New release manifests record `layout_version: 2`. Suite candidate assembly/publication
+requires this complete inventory. Client/Container inventories are unchanged; their
+existing manifests remain valid without this field. Only explicitly selected, already-published Suite
+releases used for Container staging may retain the original layout (missing
+`layout_version`, interpreted as 1); their original Linux/Android inventory is still
+verified in full. A new candidate cannot drop desktop hosts and downgrade its layout.
 
 ## Candidate assembly
 
@@ -70,7 +85,7 @@ package ID, versionName/versionCode, release flags, three ABIs and byte-for-byte
 equality with the AAR native libraries. The APK embeds project/dependency notices.
 A published release page establishes publication.
 
-For local assembly, extract all four binary artifact ZIPs plus the validated Android
+For local assembly, extract all seven binary artifact ZIPs plus the validated Android
 SDK, Apple SDK and plugin artifacts into separate subdirectories of one input folder.
 Client assembly requires both SDK artifacts; Suite assembly uses the plugin:
 
@@ -118,5 +133,5 @@ publication, retries and rollback are described in the [release guide](publishin
 ## Tests
 
 Run the release and CI Python unittest suites. Packaging tests use non-executed
-ELF/SDK fixtures for full-inventory and failure cases; native runtime and Android
+ELF/Mach-O/PE/SDK fixtures for full-inventory and failure cases; native runtime and Android
 CI use actual compiled artifacts. Phone login/streaming remains manual acceptance.

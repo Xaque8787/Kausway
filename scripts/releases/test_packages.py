@@ -13,12 +13,13 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from layout import SUITE, TARGETS, archive_name, assets, groups
+from layout import SUITE, TARGETS, archive_name, archive_root, assets, groups
 from packages import (assemble, binary_tools, digest, verify_candidate, verify_container_descriptor,
                       verify_inventory)
 from versions import ROOT, plugin_version
 from android_apk import PACKAGE_ID, apk_name
 import apple_sdk_fixture
+import native_binary_fixture
 
 
 def jar(entries):
@@ -126,7 +127,7 @@ class PackageTests(unittest.TestCase):
                 version = self.release[track]['version']
                 build = f'{version}-dev.g{self.sha[:12]}'
                 name = archive_name(component, build, target)
-                tree = self.root / 'trees' / name.removesuffix('.tar.gz')
+                tree = self.root / 'trees' / archive_root(name)
                 (tree / 'licenses').mkdir(parents=True)
                 (tree / 'licenses/THIRD-PARTY.json').write_text('[{"name":"fixture"}]')
                 for license in ['LICENSE-MIT', 'LICENSE-APACHE']:
@@ -134,12 +135,13 @@ class PackageTests(unittest.TestCase):
                 (tree / 'README.md').write_text('fixture')
                 (tree / 'config.example.toml').write_text('schema_version=1\n[manager]\nhost_enabled=false\n')
                 for binary in binaries:
-                    (tree / binary).write_bytes(elf(target))
+                    (tree / binary).write_bytes(native_binary_fixture.macho(target) if 'apple' in target else
+                                               native_binary_fixture.pe() if 'windows' in target else elf(target))
                     (tree / binary).chmod(0o755)
                 info = {'format_version': 1, 'development': True, 'base_version': version, 'build_id': build,
                         'release_track': track, 'versions': {track: version}, 'ci': self.ci, 'commit': self.sha,
                         'source_dirty': False, 'target': target, 'component': component,
-                        'platform': 'android' if 'android' in target else 'linux',
+                        'platform': self.package['TARGETS'][target][0],
                         'minimum_android_api': 24 if 'android' in target else None, 'binaries': binaries,
                         'binary_versions': {name: version for name in binaries},
                         'files': {p.relative_to(tree).as_posix(): digest(p) for p in tree.rglob('*') if p.is_file()}}
@@ -191,12 +193,65 @@ class PackageTests(unittest.TestCase):
         apple_sdk_fixture.create(self.inputs / 'apple-sdk', self.release, self.ci)
 
     def test_expected_assets_are_independent_and_prerelease_plugin_is_excluded(self):
-        self.assertEqual(len(assets('suite', self.release)), 11)
+        self.assertEqual(len(assets('suite', self.release)), 14)
         self.assertEqual(len(assets('client', self.release)), 12)
         self.assertTrue(all('test-client' not in name for name in assets('suite', self.release)))
         self.release['suite']['version'] = '0.5.0-rc.1'
-        self.assertEqual(len(assets('suite', self.release)), 10)
+        self.assertEqual(len(assets('suite', self.release)), 13)
         self.assertFalse(any('Jellyfin' in name for name in assets('suite', self.release)))
+
+    def test_legacy_suite_is_only_accepted_for_explicit_selected_release_verification(self):
+        self.fixtures()
+        output = self.root / 'suite'
+        assemble(self.inputs, output, 'suite', self.release, self.sha, '11', 1)
+        manifest = output / 'RELEASE-MANIFEST.json'
+        info = json.loads(manifest.read_text())
+        legacy = set(assets('suite', self.release, 1))
+        for name in set(info['assets']) - legacy:
+            (output / name).unlink()
+            (output / (name + '.sha256')).unlink()
+            del info['assets'][name]
+        del info['layout_version']
+        manifest.write_text(json.dumps(info))
+        (output / 'SHA256SUMS').write_text(''.join(f'{digest(path)}  {path.name}\n' for path in sorted(output.iterdir())
+                                                 if path.name != 'SHA256SUMS'))
+        with self.assertRaisesRegex(ValueError, 'Current release layout required'):
+            verify_candidate(output, 'suite', self.release)
+        verified = verify_candidate(output, 'suite', self.release, allow_legacy=True)
+        self.assertEqual(set(verified['assets']), legacy)
+        spec = importlib.util.spec_from_file_location('stage_legacy_release', ROOT / 'scripts/packaging/stage-container-release.py')
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        context = self.root / 'legacy-image'
+        with patch.object(helper, 'load_release', return_value=self.release):
+            helper.stage(output, context, TARGETS[0], 'b' * 40)
+        self.assertEqual({path.name for path in (context / 'bin').iterdir()}, set(SUITE))
+
+    def test_client_inventory_does_not_require_rereleasing_unchanged_assets(self):
+        self.fixtures()
+        output = self.root / 'client'
+        assemble(self.inputs, output, 'client', self.release, self.sha, '11', 1)
+        manifest = output / 'RELEASE-MANIFEST.json'
+        info = json.loads(manifest.read_text())
+        del info['layout_version']
+        manifest.write_text(json.dumps(info))
+        (output / 'SHA256SUMS').write_text(''.join(f'{digest(path)}  {path.name}\n' for path in sorted(output.iterdir())
+                                                 if path.name != 'SHA256SUMS'))
+        verify_candidate(output, 'client', self.release)
+
+    def test_every_new_desktop_host_is_required_for_a_suite_candidate(self):
+        self.fixtures()
+        from layout import DESKTOP_TARGETS
+        for target in DESKTOP_TARGETS:
+            name = archive_name('host', f'{self.release["suite"]["version"]}-dev.g{self.sha[:12]}', target)
+            asset = self.inputs / name
+            hidden = asset.with_name(asset.name + '.hidden')
+            asset.rename(hidden)
+            try:
+                with self.assertRaises(ValueError):
+                    assemble(self.inputs, self.root / 'missing', 'suite', self.release, self.sha, '11', 1)
+            finally:
+                hidden.rename(asset)
 
     def test_complete_suite_and_client_candidates(self):
         self.fixtures()
@@ -213,7 +268,7 @@ class PackageTests(unittest.TestCase):
         shutil.rmtree(self.inputs / 'plugin')
         output = self.root / 'suite'
         assemble(self.inputs, output, 'suite', self.release, self.sha, '11', 1)
-        self.assertFalse(list(output.glob('*.zip')))
+        self.assertFalse(list(output.glob('Jellyfin*.zip')))
         self.assertTrue(verify_candidate(output, 'suite', self.release)['prerelease'])
 
     def test_missing_architecture_stable_plugin_and_sdk_companions_fail(self):

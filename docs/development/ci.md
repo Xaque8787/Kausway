@@ -19,7 +19,7 @@ never qualifies a commit for publication.
 - Minimum supported Rust compiler check.
 - Jellyfin plugin build/tests and development packaging.
 - Combined Jellyfin image build/smoke test.
-- Linux AMD64/ARM64 and Android ARM64/ARMv7 binary builds/packages.
+- Linux AMD64/ARM64 and Android ARM64/ARMv7 binaries, plus native macOS ARM64/Intel and Windows x64 host builds, extracted-package acceptance and checksums.
 - Android SDK, independent consumer and real-host emulator checks.
 - Apple SDK device/simulator/macOS libraries, Swift consumers and real-host simulator checks.
 - AMD64/ARM64 suite containers and Alpine/Ubuntu embedding tests.
@@ -212,7 +212,7 @@ development version and target; manifests include each binary's actual track ver
 
 | Artifact prefix | Contents |
 | --- | --- |
-| `development-kausway-...-<target>-run...-attempt...` | Suite/component `.tar.gz` archives, notices, manifests and checksums |
+| `development-kausway-...-<target>-run...-attempt...` | Suite/component `.tar.gz` archives (Windows host: `.zip`), notices, manifests and checksums |
 | `client-ffi-python-x86_64-linux-gnu-...` | Generated Python module, matching native library, example, checksums and provenance; uploaded after real-host binding tests |
 | `apple-sdk-development-...` | Swift package, universal macOS/simulator and ARM64 device XCFramework, independent Xcode consumer, notices and provenance; uploaded after Apple acceptance |
 | `android-sdk-development-...` | AAR/POM, native libraries, sample APK and provenance; uploaded before emulator testing |

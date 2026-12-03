@@ -1,8 +1,11 @@
 """Expected release contents, independent of publication and GitHub APIs."""
 from versions import parse_version
 
-TARGETS = ('x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl',
-           'aarch64-linux-android', 'armv7-linux-androideabi')
+LEGACY_TARGETS = ('x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl',
+                  'aarch64-linux-android', 'armv7-linux-androideabi')
+DESKTOP_TARGETS = ('aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc')
+TARGETS = LEGACY_TARGETS + DESKTOP_TARGETS
+LAYOUT_VERSION = 2
 SUITE = ['kausway', 'kausway-host', 'kausway-admin']
 CLIENT = ['kausway-test-client']
 
@@ -10,6 +13,8 @@ CLIENT = ['kausway-test-client']
 def groups(target):
     if target not in (*TARGETS, 'x86_64-unknown-linux-gnu'):
         raise ValueError('Unsupported binary target')
+    if target in DESKTOP_TARGETS:
+        return [('suite', 'host', ['kausway-host.exe' if 'windows' in target else 'kausway-host'])]
     if 'android' in target:
         return [('suite', 'host', ['kausway-host']), ('client', 'test-client', CLIENT)]
     return [('suite', 'suite', SUITE), ('suite', 'manager', ['kausway']),
@@ -17,16 +22,30 @@ def groups(target):
             ('client', 'test-client', CLIENT)]
 
 
+def archive_suffix(target):
+    return '.zip' if 'windows' in target else '.tar.gz'
+
+
+def archive_root(name):
+    for suffix in ('.tar.gz', '.zip'):
+        if name.endswith(suffix):
+            return name.removesuffix(suffix)
+    raise ValueError('Unsupported distribution archive')
+
+
 def archive_name(component, version, target):
-    return f'kausway-{component}-{version}-{target}.tar.gz'
+    return f'kausway-{component}-{version}-{target}{archive_suffix(target)}'
 
 
-def assets(track, release):
+def assets(track, release, layout_version=LAYOUT_VERSION):
+    if type(layout_version) is not int or layout_version not in (1, LAYOUT_VERSION):
+        raise ValueError('Unsupported release layout version')
     version = release[track]['version']
     parse_version(version)
     if track == 'container':
         return [f'kausway-container-{version}.json']
-    result = [archive_name(component, version, target) for target in TARGETS
+    targets = LEGACY_TARGETS if layout_version == 1 else TARGETS
+    result = [archive_name(component, version, target) for target in targets
               for owner, component, _ in groups(target) if owner == track]
     if track == 'suite' and parse_version(version).prerelease is None:
         from versions import plugin_version

@@ -12,7 +12,7 @@ and download the standalone host archive for the machine that will run it. Verif
 its adjacent `.sha256` file before extracting. Linux builds are static musl for
 x86-64/ARM64; Android host builds require API 24+ and the matching ARM ABI.
 [Archive selection and extraction](suite.md#1-choose-and-verify-a-download) explains
-filenames; native Windows/macOS downloads are not currently supplied.
+filenames. The next Suite publication adds [native macOS/Windows host-only downloads](../operations/native-hosts.md); use Actions artifacts until then.
 
 From the extracted host directory, check the origin and start the host:
 

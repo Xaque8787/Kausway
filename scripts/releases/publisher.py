@@ -211,7 +211,7 @@ class Publisher:
     def release_assets(self, release):
         return self.api.pages(self.prefix + f'/releases/{release["id"]}/assets')
 
-    def download_release(self, release, track, versions, commit=None, *, assets=None):
+    def download_release(self, release, track, versions, commit=None, *, assets=None, allow_legacy=False):
         directory = Path(tempfile.mkdtemp(prefix='published-', dir=self.work))
         seen = set()
         for asset in self.release_assets(release) if assets is None else assets:
@@ -220,7 +220,7 @@ class Publisher:
                 raise ValueError('Invalid/incomplete/duplicate release asset')
             seen.add(name)
             self.api.download(self.prefix + f'/releases/assets/{asset["id"]}', directory / name)
-        info = verify_candidate(directory, track, versions, commit, require_signed=True if track == 'client' else None)
+        info = verify_candidate(directory, track, versions, commit, require_signed=True if track == 'client' else None, allow_legacy=allow_legacy)
         self.check_clean(info)
         self.checked_tag(release['tag_name'], info['commit'])
         if release['prerelease'] != info['prerelease']:
@@ -234,7 +234,7 @@ class Publisher:
         release = self.release(tag)
         if release is None or release['draft']:
             raise ValueError(f'Selected suite {tag} must be published first (new-layout assets required)')
-        return self.download_release(release, 'suite', selected)
+        return self.download_release(release, 'suite', selected, allow_legacy=True)
 
     def preflight(self, commit, selected):
         if not selected or set(selected) - {'suite', 'client', 'container'}:

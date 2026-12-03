@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Package already-built development executables without touching release packaging.
 
-Requires Python 3.12+, git, and readelf. Metadata must come from cargo metadata
+Requires Python 3.12+, git, and readelf for ELF targets. Metadata must come from cargo metadata
 --locked --format-version 1 --filter-platform TARGET for this checkout.
 """
 import argparse
+import datetime
+import zipfile
 import gzip
 import hashlib
 import json
@@ -20,7 +22,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'releases'))
 from versions import binary_versions, check_metadata, load_release
-from layout import CLIENT, SUITE, groups
+from layout import CLIENT, SUITE, groups, archive_suffix
+from native_binary import check_native
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
 from provenance import ci_context
 
@@ -30,13 +33,16 @@ TARGETS = {
     'aarch64-unknown-linux-musl': ('linux', 2, 183, 'ARM64', 'static musl'),
     'aarch64-linux-android': ('android', 2, 183, 'arm64-v8a', 'Android API 24+'),
     'armv7-linux-androideabi': ('android', 1, 40, 'armeabi-v7a', 'Android API 24+'),
+    'aarch64-apple-darwin': ('macos', 2, 0x100000c, 'ARM64', 'macOS 12+; ad hoc signed'),
+    'x86_64-apple-darwin': ('macos', 2, 0x1000007, 'x86-64', 'macOS 12+; ad hoc signed'),
+    'x86_64-pc-windows-msvc': ('windows', 2, 0x8664, 'x86-64', 'Windows 10+; static CRT; unsigned'),
     # Local packaging validation only; not a development-workflow target.
     'x86_64-unknown-linux-gnu': ('linux', 2, 62, 'x86-64', 'glibc (local validation)'),
 }
-BINARIES = {'linux': SUITE, 'android': ['kausway-host']}
-EXECUTABLES = SUITE + CLIENT
-ROOT_PACKAGES = {'linux': ['kausway-host', 'kausway-manager', 'kausway-admin'], 'android': ['kausway-host']}
-DOCS = ['docs/architecture/configuration-and-storage.md', 'docs/android/storage.md', 'docs/android/README.md',
+BINARIES = {'linux': SUITE, 'android': ['kausway-host'], 'macos': ['kausway-host'], 'windows': ['kausway-host.exe']}
+EXECUTABLES = SUITE + CLIENT + ['kausway-host.exe']
+ROOT_PACKAGES = {'linux': ['kausway-host', 'kausway-manager', 'kausway-admin'], 'android': ['kausway-host'], 'macos': ['kausway-host'], 'windows': ['kausway-host']}
+DOCS = ['docs/operations/native-hosts.md', 'docs/architecture/configuration-and-storage.md', 'docs/android/storage.md', 'docs/android/README.md',
         'apps/android-client/README.md',
         'docs/history/android-implementation-plan.md', 'docs/history/android-validation.md',
         'docs/getting-started/suite.md', 'docs/getting-started/host.md',
@@ -65,6 +71,11 @@ def git(*args):
 
 def check_binary(path, target):
     expected = TARGETS[target]
+    if expected[0] in ('macos', 'windows'):
+        check_native(path, target)
+        if expected[0] == 'macos' and not path.stat().st_mode & 0o111:
+            raise ValueError('macOS host is not executable')
+        return
     with path.open('rb') as source:
         header = source.read(64)
     if len(header) < 64 or header[:4] != b'\x7fELF' or header[5] != 1:
@@ -159,6 +170,21 @@ def notices(metadata, platform, destination, roots=None, additional_fallbacks=No
 
 
 def archive(tree, output, epoch):
+    if output.suffix == '.zip':
+        # Match the tar layout and normalize timestamps/modes independently of the runner.
+        date = datetime.datetime.fromtimestamp(max(epoch, 315532800), datetime.timezone.utc).timetuple()[:6]
+        with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zipped:
+            for path in [tree, *sorted(tree.rglob('*'))]:
+                if path.is_symlink():
+                    raise ValueError('Symlinks are not part of development packages')
+                name = path.relative_to(tree.parent).as_posix() + ('/' if path.is_dir() else '')
+                info = zipfile.ZipInfo(name, date)
+                info.create_system = 3
+                mode = 0o755 if path.is_dir() or path.name in EXECUTABLES else 0o644
+                info.external_attr = ((0o40000 if path.is_dir() else 0o100000) | mode) << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                zipped.writestr(info, b'' if path.is_dir() else path.read_bytes())
+        return
     with output.open('xb') as raw:
         with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=epoch, compresslevel=6) as compressed:
             with tarfile.open(fileobj=compressed, mode='w', format=tarfile.PAX_FORMAT) as tar:
@@ -195,7 +221,7 @@ def main():
     if Path(metadata['workspace_root']).resolve() != ROOT / 'rust':
         parser.error('metadata belongs to another workspace')
     platform, _, _, architecture, runtime = TARGETS[args.target]
-    binaries = BINARIES[platform] + CLIENT
+    binaries = sorted({name for _, _, included in groups(args.target) for name in included})
     for binary in binaries:
         check_binary(args.binary_dir / binary, args.target)
     check_metadata(metadata, ROOT)
@@ -225,7 +251,7 @@ def main():
         sums = []
         dirty = bool(git('status', '--porcelain', '--untracked-files=normal'))
         for track, component, included in groups(args.target):
-            component_version = expected_versions[included[0]] if len(included) == 1 else base
+            component_version = expected_versions[included[0].removesuffix('.exe')] if len(included) == 1 else base
             build_id = f'{component_version}-dev.g{args.commit[:12]}'
             name = f'kausway-{component}-{build_id}-{args.target}'
             tree = temp / name
@@ -237,13 +263,13 @@ def main():
                         'release_track': track,
                         'ci': ci_context(args.commit),
                         'versions': {track: releases[track]['version']},
-                        'binary_versions': {name: expected_versions[name] for name in included},
+                        'binary_versions': {name: expected_versions[name.removesuffix('.exe')] for name in included},
                         'commit': args.commit, 'source_dirty': dirty, 'target': args.target, 'component': component,
                         'platform': platform, 'architecture': architecture, 'runtime': runtime,
                         'minimum_android_api': 24 if platform == 'android' else None,
                         'binaries': included, 'files': files}
             (tree / 'BUILD-INFO.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-            path = args.output / f'{name}.tar.gz'
+            path = args.output / f'{name}{archive_suffix(args.target)}'
             archive(tree, path, epoch)
             checksum = f'{sha256(path)}  {path.name}\n'
             path.with_name(path.name + '.sha256').write_text(checksum)

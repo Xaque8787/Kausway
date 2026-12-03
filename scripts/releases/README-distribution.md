@@ -6,7 +6,8 @@ Verify the adjacent SHA-256 checksum before extracting an archive.
 
 Linux suite archives contain manager (`kausway`), host and admin. Individual
 component archives are also available. Android has standalone host/client assets
-and no suite bundle or manager/admin. CLI downloads belong to the independent client
+and no suite bundle or manager/admin. macOS ARM64/Intel and Windows x64 likewise
+provide host-only downloads; see [native host supervision](docs/operations/native-hosts.md). CLI downloads belong to the independent client
 release. Download that component separately when testing a suite.
 
 Run a Linux suite with `./kausway run --admin-ui`. On first launch open the expiring

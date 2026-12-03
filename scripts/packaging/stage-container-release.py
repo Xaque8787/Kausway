@@ -21,7 +21,7 @@ def stage(directory, output, target, container_commit, allow_dirty=False):
     release = load_release()
     selected = copy.deepcopy(release)
     selected['suite']['version'] = release['container']['suite_version']
-    info = verify_candidate(directory, 'suite', selected)
+    info = verify_candidate(directory, 'suite', selected, allow_legacy=True)
     if output.exists():
         raise ValueError('Output directory already exists')
     if allow_dirty and os.environ.get('GITHUB_ACTIONS') == 'true':

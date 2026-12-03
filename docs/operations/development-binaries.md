@@ -1,7 +1,7 @@
 # Development binary distributions
 
 **Build Validation** runs on every branch push and pull request, calling
-**Development binaries** to produce checksummed `.tar.gz` archives. Its stable
+**Development binaries** to produce checksummed `.tar.gz` archives (Windows: `.zip`). Its stable
 **Validation summary** also requires SDK, plugin and container checks. Component
 workflows can be manually dispatched once available on the default branch.
 See [CI and development artifacts](../development/ci.md) for the exact graph.
@@ -17,7 +17,7 @@ not overwritten. Release version bumps are a separate preparation step.
 Open a successful **Build Validation** run for your branch/commit, then download
 `development-kausway-...-<target>-run<id>-attempt<number>` under Artifacts. Standalone
 manual Development binaries runs provide the same payloads. GitHub wraps artifacts
-in ZIPs; the actual deliverables inside are `.tar.gz`, preserving executable modes.
+in ZIPs; the actual deliverables inside are `.tar.gz` or the Windows host `.zip`.
 
 The workflow currently builds:
 
@@ -27,6 +27,9 @@ The workflow currently builds:
 | `aarch64-unknown-linux-musl` | Linux ARM64 manager, host, admin, CLI client | Native ARM64 runner, extracted suite and individual binaries |
 | `aarch64-linux-android` | Android arm64-v8a host and CLI client | Cross-build/package verification only; API 24+ |
 | `armv7-linux-androideabi` | Android armeabi-v7a host and CLI client | Cross-build/package verification only; API 24+ |
+| `aarch64-apple-darwin` | macOS ARM64 standalone host | Extracted host acceptance on native macOS ARM64 |
+| `x86_64-apple-darwin` | macOS Intel standalone host | Extracted host acceptance on native macOS Intel |
+| `x86_64-pc-windows-msvc` | Windows x64 standalone host EXE | Extracted host acceptance on Windows x64 without a console |
 
 Linux musl executables must have no dynamic interpreter or shared-library dependency;
 the package script checks this. Architecture is checked from ELF headers. Android
@@ -37,7 +40,8 @@ Linux and Android executables are not interchangeable.
 The parent also requires Android SDK build/consumer/emulator validation; these
 cross-built host/client packages alone do not execute Android binaries. Artifacts
 may be available before other required checks finish, so confirm the summary.
-No Android manager/admin, Windows, macOS or 32-bit Linux workflow target is added.
+No Android/macOS/Windows manager/admin or 32-bit Linux target is supplied.
+See [native host supervision and signing](native-hosts.md) for macOS/Windows details.
 
 ## Payload layout
 
@@ -54,6 +58,7 @@ SHA256SUMS
 ```
 
 Android produces separate host and test-client archives, with no combined bundle.
+macOS and Windows each produce a host-only archive.
 The Linux suite contains manager/host/admin; the test-client archive is separate.
 Each archive has a single matching top-level
 folder. Manager's actual executable name is `kausway`; the other executables are
@@ -102,7 +107,7 @@ workflow checkouts are clean. Internal build-machine paths are not distributed.
 Tar entries have fixed commit timestamps, normalized owners and explicit 0755/0644
 modes. Gzip headers are deterministic. The same inputs produce the same archive;
 this is packaging reproducibility, not a claim of bit-identical compiler builds.
-Checksums detect corruption and identify payloads; there is no release signing step.
+Checksums detect corruption and identify payloads; macOS hosts are ad hoc signed, while Windows hosts remain unsigned (no publisher identity signature).
 
 Licenses include Kausway's declared MIT/Apache-2.0 texts and target-filtered Cargo
 third-party notices. The inventory conservatively includes normal/build dependencies

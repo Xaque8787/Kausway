@@ -119,9 +119,11 @@ pub async fn serve_control(
     context: Arc<ControlContext>,
     shutdown: CancellationToken,
 ) {
+    let mut connections = tokio::task::JoinSet::new();
     loop {
         let socket = tokio::select! {
-            _ = shutdown.cancelled() => return,
+            _ = shutdown.cancelled() => break,
+            Some(_) = connections.join_next(), if !connections.is_empty() => continue,
             accepted = listener.accept() => match accepted {
                 Ok((socket, _)) => socket,
                 Err(error) => {
@@ -132,22 +134,47 @@ pub async fn serve_control(
             },
         };
         let context = context.clone();
-        tokio::spawn(async move {
-            let service = service_fn(move |request| handle(context.clone(), request));
+        let shutdown = shutdown.clone();
+        connections.spawn(async move {
+            let requested = CancellationToken::new();
+            let marker = requested.clone();
+            let service =
+                service_fn(move |request| handle(context.clone(), request, marker.clone()));
             let connection = http1::Builder::new()
                 .timer(hyper_util::rt::TokioTimer::new())
                 .header_read_timeout(HEADER_READ_TIMEOUT)
                 .serve_connection(TokioIo::new(socket), service);
-            if let Err(error) = connection.await {
-                debug!(%error, "control API connection ended");
+            tokio::pin!(connection);
+            tokio::select! {
+                result = &mut connection => {
+                    if let Err(error) = result {
+                        debug!(%error, "control API connection ended");
+                    }
+                }
+                _ = requested.cancelled() => {
+                    // Flush the accepted response before stopping the host. A client that
+                    // stops reading must not be able to prevent shutdown indefinitely.
+                    connection.as_mut().graceful_shutdown();
+                    let _ = tokio::time::timeout(Duration::from_secs(2), &mut connection).await;
+                }
+                _ = shutdown.cancelled() => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = tokio::time::timeout(Duration::from_secs(2), &mut connection).await;
+                }
+            }
+            if requested.is_cancelled() {
+                shutdown.cancel();
             }
         });
     }
+    drop(listener);
+    while connections.join_next().await.is_some() {}
 }
 
 async fn handle(
     context: Arc<ControlContext>,
     request: Request<Incoming>,
+    shutdown_requested: CancellationToken,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
@@ -187,13 +214,19 @@ async fn handle(
             "handler failed",
         )
     });
+    if reply.shutdown_requested {
+        shutdown_requested.cancel();
+    }
     Ok(respond(reply))
 }
 
 fn respond(reply: Reply) -> Response<Full<Bytes>> {
-    let builder = Response::builder()
+    let mut builder = Response::builder()
         .status(reply.status)
         .header(CACHE_CONTROL, "no-store");
+    if reply.shutdown_requested {
+        builder = builder.header(http::header::CONNECTION, "close");
+    }
     let response = match reply.body {
         Some(body) => builder
             .header(CONTENT_TYPE, "application/json; charset=utf-8")
@@ -207,6 +240,7 @@ fn respond(reply: Reply) -> Response<Full<Bytes>> {
 pub struct Reply {
     pub status: StatusCode,
     pub body: Option<Value>,
+    shutdown_requested: bool,
 }
 
 impl Reply {
@@ -214,6 +248,7 @@ impl Reply {
         Self {
             status,
             body: Some(body),
+            shutdown_requested: false,
         }
     }
 
@@ -221,6 +256,7 @@ impl Reply {
         Self {
             status: StatusCode::NO_CONTENT,
             body: None,
+            shutdown_requested: false,
         }
     }
 
@@ -330,6 +366,22 @@ pub fn route(
         (["config"], "PUT") => crate::configuration::save(context, body),
         (["config", "apply"], "POST") => crate::configuration::apply(context, body),
         (["status"], "GET") => Ok(status(context)),
+        (["shutdown"], "POST") => {
+            if !body.is_empty() && serde_json::from_slice::<Value>(body).ok() != Some(json!({})) {
+                Err(Reply::error(
+                    StatusCode::BAD_REQUEST,
+                    "bad_request",
+                    "shutdown accepts an empty body or {}",
+                ))
+            } else {
+                let mut reply = Reply::json(
+                    StatusCode::ACCEPTED,
+                    json!({"accepted": true, "state": "stopping"}),
+                );
+                reply.shutdown_requested = true;
+                Ok(reply)
+            }
+        }
         (["sessions"], "GET") => Ok(Reply::json(
             StatusCode::OK,
             json!({"sessions": context.sessions.snapshot()}),
@@ -345,7 +397,7 @@ pub fn route(
         (
             [
                 "config" | "status" | "sessions" | "devices" | "invitations" | "policy"
-                | "websocket",
+                | "websocket" | "shutdown",
             ],
             _,
         )
@@ -381,6 +433,8 @@ fn status(context: &ControlContext) -> Reply {
             "transport_protocol": PROTOCOL_VERSION,
             "rendezvous": {"supported": true, "code_version": 1},
             "host_version": env!("CARGO_PKG_VERSION"),
+            "ready": true,
+            "capabilities": ["shutdown", "dynamic_control_address"],
             "endpoint_id": addr.id.to_string(),
             "origin": context.origin,
             "relay": {"mode": mode, "url": url},
@@ -603,6 +657,37 @@ mod tests {
         assert_eq!(status["policy"]["restart_required"], false);
         assert_eq!(status["sessions"], 0);
         assert_eq!(status["endpoint_id"].as_str().unwrap().len(), 64);
+        assert_eq!(status["ready"], true);
+        assert!(
+            status["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("shutdown"))
+        );
+    }
+
+    #[test]
+    fn shutdown_is_authenticated_and_only_valid_post_requests_schedule_it() {
+        let fixture = fixture(RelayChoice::Disabled);
+        for auth in [None, Some("Bearer wrong")] {
+            let reply = route(&fixture.context, "POST", "/v1/shutdown", auth, b"");
+            assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+            assert!(!reply.shutdown_requested);
+        }
+        let reply = call(&fixture, "GET", "/v1/shutdown", "");
+        assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
+        assert!(!reply.shutdown_requested);
+        for invalid in ["null", "[]", "{\"force\":true}", "{"] {
+            let reply = call(&fixture, "POST", "/v1/shutdown", invalid);
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+            assert!(!reply.shutdown_requested);
+        }
+        for valid in ["", "{}"] {
+            let reply = call(&fixture, "POST", "/v1/shutdown", valid);
+            assert_eq!(reply.status, StatusCode::ACCEPTED);
+            assert!(reply.shutdown_requested);
+            assert_eq!(body(&reply)["state"], "stopping");
+        }
     }
 
     #[test]

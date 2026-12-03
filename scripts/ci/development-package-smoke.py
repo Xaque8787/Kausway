@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Verify development payloads; optionally run a clean extracted native Linux suite."""
 import argparse
+import zipfile
+import stat
 import hashlib
 from http.client import HTTPConnection
 import json
@@ -17,9 +19,10 @@ import time
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'releases'))
-from layout import CLIENT, SUITE, groups
+from layout import CLIENT, SUITE, groups, archive_root
 
 BINS = {'linux': SUITE + CLIENT, 'android': ['kausway-host'] + CLIENT}
+ALL_BINARIES = BINS['linux'] + ['kausway-host.exe']
 FORBIDDEN = {'identity.key', 'client.key', 'control.token', 'state.json', 'config.toml',
              'host.lock', 'admin.lock', 'manager.lock', 'control.sock', '.git', '.env'}
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,28 +34,48 @@ def digest(path):
         return hashlib.file_digest(source, 'sha256').hexdigest()
 
 
+def _check_members(path, records):
+    names = [name for name, _, _, _ in records]
+    if len(names) != len(set(names)) or not names:
+        raise ValueError('Duplicate or missing archive members')
+    for name, directory, mode, _ in records:
+        parts = PurePosixPath(name)
+        if (not parts.parts or parts.parts[0] != archive_root(path.name) or parts.is_absolute()
+                or '..' in parts.parts or parts.as_posix() != name or '\\' in name or ':' in name
+                or any(part in FORBIDDEN for part in parts.parts)):
+            raise ValueError('Unsafe path or live state in distribution')
+        expected_mode = 0o755 if directory or parts.name in ALL_BINARIES else 0o644
+        if stat.S_IFMT(mode) != (stat.S_IFDIR if directory else stat.S_IFREG) or stat.S_IMODE(mode) != expected_mode:
+            raise ValueError(f'Incorrect archive permissions/type: {name}')
+
+
 def verify_archive(path, expected, destination):
     if digest(path) != expected:
         raise ValueError(f'Checksum mismatch: {path.name}')
-    with tarfile.open(path, 'r:gz') as archive:
-        members = archive.getmembers()
-        names = [member.name for member in members]
-        if len(names) != len(set(names)):
-            raise ValueError('Duplicate archive members')
-        roots = {PurePosixPath(name).parts[0] for name in names}
-        if roots != {path.name.removesuffix('.tar.gz')}:
-            raise ValueError('Unexpected archive root')
-        for member in members:
-            parts = PurePosixPath(member.name)
-            if parts.is_absolute() or '..' in parts.parts or any(p in FORBIDDEN for p in parts.parts):
-                raise ValueError('Unsafe path or live state in distribution')
-            if not member.isdir() and not member.isfile():
+    destination.mkdir(parents=True, exist_ok=True)
+    if path.suffix == '.zip':
+        with zipfile.ZipFile(path) as archive:
+            records = [(entry.filename.rstrip('/'), entry.is_dir(), entry.external_attr >> 16, entry)
+                       for entry in archive.infolist()]
+            _check_members(path, records)
+            for name, directory, mode, entry in records:
+                output = destination / name
+                if directory:
+                    output.mkdir(parents=True, exist_ok=True)
+                else:
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(entry) as source, output.open('xb') as target:
+                        shutil.copyfileobj(source, target)
+                    output.chmod(stat.S_IMODE(mode))
+    else:
+        with tarfile.open(path, 'r:gz') as archive:
+            records = [(entry.name, entry.isdir(), entry.mode | (stat.S_IFDIR if entry.isdir() else stat.S_IFREG), entry)
+                       for entry in archive.getmembers()]
+            if any(not entry.isdir() and not entry.isfile() for _, _, _, entry in records):
                 raise ValueError('Archive links/devices are not supported')
-            expected_mode = 0o755 if member.isdir() or parts.name in BINS['linux'] else 0o644
-            if member.mode != expected_mode:
-                raise ValueError(f'Incorrect archive permissions: {member.name}')
-        archive.extractall(destination, filter='data')
-    root = destination / path.name.removesuffix('.tar.gz')
+            _check_members(path, records)
+            archive.extractall(destination, filter='data')
+    root = destination / archive_root(path.name)
     manifest = json.loads((root / 'BUILD-INFO.json').read_text())
     if manifest['format_version'] != 1 or (manifest['development'] is not True and manifest.get('release_candidate') is not True):
         raise ValueError('Not a recognized binary package manifest')
@@ -75,7 +98,7 @@ def verify_archive(path, expected, destination):
     actual = {p.relative_to(root).as_posix(): digest(p) for p in root.rglob('*') if p.is_file() and p != root / 'BUILD-INFO.json'}
     if actual != manifest['files']:
         raise ValueError('Payload inventory/hash mismatch')
-    actual_bins = [p.name for p in root.iterdir() if p.name in BINS['linux']]
+    actual_bins = [p.name for p in root.iterdir() if p.name in ALL_BINARIES]
     if sorted(actual_bins) != sorted(expected_bins):
         raise ValueError('Unexpected or missing executable')
     config = tomllib.loads((root / 'config.example.toml').read_text())
@@ -212,7 +235,7 @@ def main():
         if not re.fullmatch('[0-9a-f]{64}', digest_text) or Path(name).name != name or name in sums:
             raise ValueError('Invalid checksum inventory')
         sums[name] = digest_text
-    archives = sorted(args.artifacts.glob('*.tar.gz'))
+    archives = sorted([*args.artifacts.glob('*.tar.gz'), *args.artifacts.glob('*.zip')])
     if set(sums) != {path.name for path in archives} or not archives:
         raise ValueError('Missing or unexpected archive')
     with tempfile.TemporaryDirectory(prefix='kausway-extracted-') as temporary:
