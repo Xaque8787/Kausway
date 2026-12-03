@@ -14,7 +14,7 @@ def macho(target):
     return payload + struct.pack('>5I', 0xfade0cc0, 20 + len(directory), 1, 0, 20) + directory
 
 
-def pe():
+def pe(import_name='KERNEL32.dll'):
     data = bytearray(1024)
     data[:2] = b'MZ'
     struct.pack_into('<I', data, 60, 64)
@@ -26,5 +26,8 @@ def pe():
     struct.pack_into('<II', data, 88 + 120, 0x1000, 40)
     struct.pack_into('<IIII', data, 328 + 8, 512, 0x1000, 512, 512)
     struct.pack_into('<5I', data, 512, 1, 0, 0, 0x1040, 1)
-    data[576:589] = b'KERNEL32.dll\0'
+    name = import_name.encode('ascii') + b'\0'
+    if len(name) > 256:
+        raise ValueError('Fixture import name is too long')
+    data[576:576 + len(name)] = name
     return bytes(data)

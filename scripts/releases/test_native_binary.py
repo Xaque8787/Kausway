@@ -42,3 +42,12 @@ class NativeBinaryTests(unittest.TestCase):
             verify_pe(runtime)
         with self.assertRaises(ValueError):
             verify_pe(pe()[:600])
+
+    def test_pe_accepts_windows_com_runtime_but_rejects_redistributable_dlls(self):
+        for name in ('combase.dll', 'COMBASE.dll'):
+            with self.subTest(system_import=name):
+                verify_pe(pe(name))
+        for name in ('VCRUNTIME140.dll', 'MSVCP140.dll', 'application-helper.dll'):
+            with self.subTest(unbundled_import=name):
+                with self.assertRaisesRegex(ValueError, 'unbundled runtime'):
+                    verify_pe(pe(name))

@@ -2,7 +2,9 @@
 import hashlib
 import struct
 
-SYSTEM_DLLS = set(('advapi32 bcrypt bcryptprimitives cfgmgr32 crypt32 cryptbase dbghelp dnsapi gdi32 iphlpapi '
+# Windows OS libraries only; separately installed Visual C++ runtime DLLs stay excluded.
+# combase supplies the OS COM/WinRT runtime on the supported Windows versions.
+SYSTEM_DLLS = set(('advapi32 bcrypt bcryptprimitives cfgmgr32 combase crypt32 cryptbase dbghelp dnsapi gdi32 iphlpapi '
                    'kernel32 kernelbase mswsock ncrypt netapi32 ntdll normaliz ole32 oleaut32 powrprof '
                    'psapi rpcrt4 secur32 setupapi shell32 shlwapi sspicli user32 userenv ucrtbase version '
                    'winhttp winmm wintrust wldap32 ws2_32 wtsapi32').split())
