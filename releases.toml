@@ -3,7 +3,7 @@
 schema_version = 1
 
 [suite]
-version = "0.6.0"
+version = "0.7.0"
 
 [client]
 version = "0.8.0"
@@ -11,5 +11,5 @@ version = "0.8.0"
 android_version_code = 2
 
 [container]
-version = "0.1.1"
-suite_version = "0.6.0"
+version = "0.1.2"
+suite_version = "0.7.0"

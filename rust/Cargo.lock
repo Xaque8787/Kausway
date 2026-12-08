@@ -1790,7 +1790,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-admin"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "bytes",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-config"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "http",
  "iroh",
@@ -1879,7 +1879,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-host"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "clap",
@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-manager"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "clap",
@@ -1922,7 +1922,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-rendezvous"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -1947,7 +1947,7 @@ dependencies = [
 
 [[package]]
 name = "kausway-transport"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
