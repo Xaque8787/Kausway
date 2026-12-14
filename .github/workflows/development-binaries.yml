@@ -76,6 +76,41 @@ jobs:
             --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/development-artifacts"
       - name: Verify clean extraction, defaults, persistence and component archives
         run: python3 scripts/ci/development-package-smoke.py "$RUNNER_TEMP/development-artifacts" --run
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: integrations/jellyfin/global.json
+      - name: Managed Jellyfin plugin native acceptance
+        env:
+          KAUSWAY_PLUGIN_TEST_RESULTS: ${{ runner.temp }}/managed-plugin-native-results
+          KAUSWAY_TEST_HOST: ${{ github.workspace }}/rust/target/${{ matrix.target }}/release/kausway-host
+          KAUSWAY_TEST_CLIENT: ${{ github.workspace }}/rust/target/${{ matrix.target }}/release/kausway-test-client
+        run: dotnet test integrations/jellyfin/tests/Jellyfin.Plugin.Kausway.Tests.csproj -c Release --logger trx --results-directory "$RUNNER_TEMP/managed-plugin-native-results"
+      - name: Preserve managed plugin native diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jellyfin-managed-native-${{ matrix.target }}-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/managed-plugin-native-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Real Jellyfin managed-host container and persistence acceptance
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          dotnet publish integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj -c Release --no-restore -o "$RUNNER_TEMP/managed-plugin-publish"
+          sh scripts/packaging/package-plugin.sh "$RUNNER_TEMP/managed-plugin-publish" integrations/jellyfin/meta.json "$RUNNER_TEMP/managed-plugin-layout"
+          python3 scripts/ci/jellyfin-managed-smoke.py \
+            --plugin "$RUNNER_TEMP/managed-plugin-layout" \
+            --host "rust/target/${{ matrix.target }}/release/kausway-host" \
+            --client "rust/target/${{ matrix.target }}/release/kausway-test-client" \
+            --work "$RUNNER_TEMP/managed-jellyfin-acceptance"
+      - name: Preserve managed Jellyfin diagnostics
+        if: always() && matrix.target == 'x86_64-unknown-linux-musl'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jellyfin-managed-test-results-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/managed-jellyfin-acceptance/jellyfin.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Shared host supervision regression
         run: |
           python3 scripts/ci/native-host-smoke.py \
@@ -210,6 +245,31 @@ jobs:
         run: |
           codesign --force --sign - --digest-algorithm=sha256 "rust/target/$NATIVE_TARGET/release/kausway-host"
           codesign --verify --strict --verbose=2 "rust/target/$NATIVE_TARGET/release/kausway-host"
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: integrations/jellyfin/global.json
+      - name: Managed Jellyfin plugin native acceptance
+        env:
+          KAUSWAY_PLUGIN_TEST_RESULTS: ${{ runner.temp }}/managed-plugin-native-results
+          HOST_BINARY: rust/target/${{ matrix.target }}/release/kausway-host
+          CLIENT_BINARY: rust/target/${{ matrix.target }}/release/kausway-test-client
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export KAUSWAY_TEST_HOST="$GITHUB_WORKSPACE/$HOST_BINARY.exe"
+            export KAUSWAY_TEST_CLIENT="$GITHUB_WORKSPACE/$CLIENT_BINARY.exe"
+          else
+            export KAUSWAY_TEST_HOST="$GITHUB_WORKSPACE/$HOST_BINARY"
+            export KAUSWAY_TEST_CLIENT="$GITHUB_WORKSPACE/$CLIENT_BINARY"
+          fi
+          dotnet test integrations/jellyfin/tests/Jellyfin.Plugin.Kausway.Tests.csproj -c Release --logger trx --results-directory "$RUNNER_TEMP/managed-plugin-native-results"
+      - name: Preserve managed plugin native diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jellyfin-managed-native-${{ matrix.target }}-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/managed-plugin-native-results/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Capture target dependency metadata
         working-directory: rust
         run: cargo +"$RUST_TOOLCHAIN" metadata --locked --format-version 1 --filter-platform "$NATIVE_TARGET" > "$RUNNER_TEMP/metadata.json"

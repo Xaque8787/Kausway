@@ -20,6 +20,7 @@ never qualifies a commit for publication.
 - Jellyfin plugin build/tests and development packaging.
 - Combined Jellyfin image build/smoke test.
 - Linux AMD64/ARM64 and Android ARM64/ARMv7 binaries, plus native macOS ARM64/Intel and Windows x64 host builds, extracted-package acceptance and checksums.
+- Managed Jellyfin plugin acceptance on all five native host targets and real Jellyfin container recreation using its normal config volume.
 - Android SDK, independent consumer and real-host emulator checks.
 - Apple SDK device/simulator/macOS libraries, Swift consumers and real-host simulator checks.
 - AMD64/ARM64 suite containers and Alpine/Ubuntu embedding tests.
@@ -220,6 +221,8 @@ development version and target; manifests include each binary's actual track ver
 | `android-sdk-test-results-...` | Phone/TV test reports and `android-emulator-diagnostics/<mode>/`, retained even when tests fail |
 | `kausway-android-sdk-...` | SDK files, unsigned release companion APK and usage guide, uploaded only after phone/TV emulator success |
 | `development-jellyfin-plugin-...` | Plugin ZIP, checksum inventory and provenance |
+| `jellyfin-managed-native-<target>-...` | Native managed-plugin TRX results and filtered host logs; no token, identity or pairing files |
+| `jellyfin-managed-test-results-...` | Real Jellyfin managed-host integration log, retained after Linux x64 acceptance |
 | `development-suite-image-amd64-...` / `arm64-...` | Tested Docker image archive, checksum and provenance |
 | `validation-summary-...` | Aggregate validation evidence |
 | `release-candidate-suite-...` / `release-candidate-client-...` | Complete verified release-layout candidates; not published releases |

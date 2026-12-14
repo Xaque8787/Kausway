@@ -1,6 +1,8 @@
 # Jellyfin integration
 
-The plugin and host support [short-code invitations](../operations/short-code-pairing.md) through the same separately supervised host.
+The plugin and host support [short-code invitations](../operations/short-code-pairing.md).
+The managed-host milestone adds [opt-in plugin supervision](jellyfin-managed-host.md);
+existing deployments retain external-host mode.
 
 Kausway can expose Jellyfin through a standalone host, the standard suite sidecar,
 or the combined source-built deployment below. The standard published Kausway
@@ -14,9 +16,11 @@ Extract its versioned directory into Jellyfin's plugins directory and restart
 Jellyfin. Use a Jellyfin server compatible with the plugin's `targetAbi` metadata.
 Suite prereleases intentionally omit the plugin; stable suite releases include it.
 
-The plugin is a dashboard adapter for a separately running `kausway-host`, not a
-bundled host or client. It needs access to that host's authenticated control API.
-Its settings can be overridden by `JELLYFIN_KAUSWAY_CONTROL_URL`,
+In **External host** mode, the plugin is a dashboard adapter for a separately running
+`kausway-host`. In **Managed by this plugin** mode, it installs and supervises a native
+host with persistent storage inside Jellyfin's configuration directory. The plugin
+package does not bundle the host or a client. See [managed-host setup and limitations](jellyfin-managed-host.md).
+External connection settings can be overridden by `JELLYFIN_KAUSWAY_CONTROL_URL`,
 `JELLYFIN_KAUSWAY_CONTROL_TOKEN_FILE` and `JELLYFIN_KAUSWAY_CONTROL_TOKEN`.
 Keep the control token private. The standard sidecar's control API binds to its own
 loopback interface, so installing this ZIP into a different container does not
@@ -27,6 +31,8 @@ integration with a deliberately arranged private shared network namespace.
 
 This is built from the repository's source, not published as the standard GHCR
 suite image. Clone the repository to use its Dockerfile/Compose deployment.
+Keep this deployment in **External host** mode. Its entrypoint already owns the
+host process; managed mode is not a drop-in switch for this image.
 The entrypoint supervises Jellyfin and the host directly; it does not run the
 Kausway manager or admin UI.
 

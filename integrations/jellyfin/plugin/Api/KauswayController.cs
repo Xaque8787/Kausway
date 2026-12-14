@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Common.Api;
+using Jellyfin.Plugin.Kausway.Managed;
+using Jellyfin.Plugin.Kausway.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -21,6 +23,89 @@ namespace Jellyfin.Plugin.Kausway.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public class KauswayController : ControllerBase
 {
+    private readonly ManagedHostService _managed;
+
+    /// <summary>Uses the single Jellyfin-owned supervisor for managed mode.</summary>
+    public KauswayController(ManagedHostService managed) => _managed = managed;
+
+    /// <summary>Reports installation/lifecycle state without exposing control credentials.</summary>
+    [HttpGet("Management")]
+    public ActionResult GetManagement()
+    {
+        var configuration = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var status = _managed.Status;
+        return Reply(new ControlResponse(200, JsonSerializer.Serialize(new
+        {
+            mode = configuration.HostMode,
+            enabled = configuration.ManagedHostEnabled,
+            state = status.State,
+            target = status.Target,
+            version = status.Version,
+            error = status.Error,
+            failures = status.Failures,
+            storage = status.Storage,
+        })));
+    }
+
+    /// <summary>Saves validated ownership/installation settings without exposing host credentials.</summary>
+    [HttpPut("Management/Configuration")]
+    public ActionResult ConfigureManagement([FromBody] PluginConfiguration configuration)
+    {
+        var plugin = Plugin.Instance;
+        if (plugin is null)
+        {
+            return Reply(ControlResponse.Error(503, "plugin_not_ready", "The plugin is still loading."));
+        }
+
+        try
+        {
+            _managed.Validate(configuration);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        {
+            return Reply(ControlResponse.Error(400, "bad_configuration", error.Message));
+        }
+
+        plugin.UpdateConfiguration(configuration);
+        return Reply(new ControlResponse(202, "{\"accepted\":true}"));
+    }
+
+    /// <summary>Changes the persisted desired state; execution happens in background work.</summary>
+    [HttpPost("Management/{operation}")]
+    public ActionResult Lifecycle([FromRoute] string operation)
+    {
+        var plugin = Plugin.Instance;
+        if (plugin is null || plugin.Configuration.HostMode != "managed")
+        {
+            return Reply(ControlResponse.Error(409, "external_host", "Lifecycle controls require managed mode. External hosts remain owned by their supervisor."));
+        }
+
+        if (operation != "start" && operation != "stop" && operation != "restart")
+        {
+            return Reply(ControlResponse.Error(400, "bad_action", "Select start, stop or restart."));
+        }
+
+        try
+        {
+            if (operation != "stop")
+            {
+                _managed.Validate(plugin.Configuration);
+            }
+        }
+        catch (InvalidOperationException error)
+        {
+            return Reply(ControlResponse.Error(400, "bad_configuration", error.Message));
+        }
+
+        lock (plugin.ConfigurationGate)
+        {
+            plugin.Configuration.ManagedHostEnabled = operation != "stop";
+            plugin.SaveConfiguration();
+            _managed.NotifyConfigurationChanged();
+        }
+        return Reply(new ControlResponse(202, "{\"accepted\":true}"));
+    }
+
     /// <summary>Gets host status.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The control API reply.</returns>
@@ -104,13 +189,7 @@ public class KauswayController : ControllerBase
             return Reply(ControlResponse.Error(StatusCodes.Status503ServiceUnavailable, "plugin_not_ready", "The plugin is still loading."));
         }
 
-        var (settings, error) = ControlSettings.Resolve(plugin.Configuration, Environment.GetEnvironmentVariable);
-        if (settings is null)
-        {
-            return Reply(ControlResponse.Error(StatusCodes.Status500InternalServerError, "bad_configuration", error ?? "Invalid settings."));
-        }
-
-        var reply = await new ControlApiClient(settings).SendAsync(method, path, body, cancellationToken).ConfigureAwait(false);
+        var reply = await _managed.SendAsync(method, path, body, cancellationToken).ConfigureAwait(false);
         if (reply.StatusCode == StatusCodes.Status401Unauthorized)
         {
             // Passing 401 through would make the web client treat the admin's own session as expired.

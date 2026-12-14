@@ -37,13 +37,24 @@
         <div data-role="content">
             <div class="content-primary">
                 <h2 class="sectionTitle">Kausway Remote Access</h2>
-                <p>Private remote access to this server over Kausway peer-to-peer connections. Settings here are applied by kausway-host, which runs separately from Jellyfin.</p>
+                <p>Private remote access to this server over Kausway peer-to-peer connections. Let this plugin manage its host, or connect to an externally supervised host.</p>
 
                 <div id="kauswayError" class="kausway-notice kausway-notice-error kausway-hidden" role="alert"></div>
                 <div id="kauswayRestart" class="kausway-notice kausway-notice-warn kausway-hidden">
-                    The saved policy needs an kausway-host restart before it takes effect. In Docker, restart the container.
+                    The saved policy needs a host restart. In managed mode use Restart host below; otherwise restart the host through its owning supervisor.
                 </div>
 
+                <div class="kausway-section">
+                    <h3 class="sectionTitle">Host management</h3>
+                    <p id="kauswayManagementState" role="status">Loading host management…</p>
+                    <p id="kauswayManagementError" class="kausway-notice kausway-notice-error kausway-hidden" role="alert"></p>
+                    <div id="kauswayManagedActions" class="kausway-hidden">
+                        <button id="kauswayStartHost" is="emby-button" type="button" class="raised emby-button">Start host</button>
+                        <button id="kauswayStopHost" is="emby-button" type="button" class="raised emby-button">Stop host</button>
+                        <button id="kauswayRestartHost" is="emby-button" type="button" class="raised emby-button">Restart host</button>
+                    </div>
+                </div>
+                <div id="kauswayHostDashboard">
                 <div class="kausway-grid">
                     <div class="kausway-card"><div class="kausway-card-label">Policy</div><div class="kausway-card-value" id="kauswayPolicyValue">-</div></div>
                     <div class="kausway-card"><div class="kausway-card-label">WebSockets</div><div class="kausway-card-value" id="kauswayWebSocketValue">-</div></div>
@@ -165,9 +176,44 @@
                     <div class="fieldDescription">Changes apply within a few seconds; turning WebSockets off closes open ones. Normal requests are not affected. When KAUSWAY_WEBSOCKETS or KAUSWAY_WEBSOCKET_ORIGIN is set for kausway-host, that value is applied again each time the host starts.</div>
                 </div>
 
+                </div>
                 <div class="kausway-section">
-                    <h3 class="sectionTitle">Host connection</h3>
+                    <h3 class="sectionTitle">Host settings</h3>
                     <form id="kauswaySettingsForm">
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="kauswayHostMode">Host ownership</label>
+                            <select id="kauswayHostMode" is="emby-select" class="emby-select">
+                                <option value="external">External host (existing installation)</option>
+                                <option value="managed">Managed by this plugin</option>
+                            </select>
+                        </div>
+                        <div id="kauswayManagedSettings" class="kausway-hidden">
+                            <p>The host and its pairing data are stored under Jellyfin’s persistent configuration directory. Retain that directory when updating or recreating the container.</p>
+                            <p><label><input id="kauswayManagedEnabled" type="checkbox" /> Start automatically and keep the managed host running</label></p>
+                            <div class="inputContainer">
+                                <label class="inputLabel" for="kauswayManagedVersion">Host Suite version</label>
+                                <input id="kauswayManagedVersion" type="text" is="emby-input" />
+                                <div class="fieldDescription">An explicit published version, such as 0.7.0. Host updates are applied only when you change this setting.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel" for="kauswayManagedOrigin">HTTP origin override (optional)</label>
+                                <input id="kauswayManagedOrigin" type="url" is="emby-input" />
+                                <div class="fieldDescription">Leave empty to use Jellyfin’s internal HTTP port. Origins must have no base path.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel" for="kauswayManagedRelay">Relay override (optional)</label>
+                                <input id="kauswayManagedRelay" type="text" is="emby-input" />
+                                <div class="fieldDescription">Leave empty for the default relays; none disables relays and address lookup for direct-network testing.</div>
+                            </div>
+                            <details><summary>Advanced: administrator-supplied executable</summary>
+                                <div class="inputContainer">
+                                    <label class="inputLabel" for="kauswayManagedExecutable">Absolute host executable path (optional)</label>
+                                    <input id="kauswayManagedExecutable" type="text" is="emby-input" />
+                                    <div class="fieldDescription">Leave empty to download and verify the selected platform-specific release. A supplied executable bypasses download verification and must support the managed control API.</div>
+                                </div>
+                            </details>
+                        </div>
+                        <div id="kauswayExternalSettings">
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="kauswayControlUrl">Control API URL</label>
                             <input id="kauswayControlUrl" type="url" is="emby-input" />
@@ -178,7 +224,8 @@
                             <input id="kauswayTokenFile" type="text" is="emby-input" />
                             <div class="fieldDescription">Ignored when JELLYFIN_KAUSWAY_CONTROL_TOKEN or JELLYFIN_KAUSWAY_CONTROL_TOKEN_FILE is set.</div>
                         </div>
-                        <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+                        </div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save host settings</span></button>
                     </form>
                 </div>
             </div>
@@ -189,6 +236,7 @@
                 var page = document.querySelector('#KauswayConfigPage');
                 var refreshTimer = null;
                 var activeInvitation = null;
+                var hostUsable = true;
                 function clearInvitation() {
                     activeInvitation = null;
                     $('#kauswayInviteLink').value = '';
@@ -381,23 +429,67 @@
 
                 function fail(error) { showError(error && error.message ? error.message : String(error)); }
 
-                function refreshAll() {
-                    return Promise.all([loadStatus(), loadSessions(), loadDevices(), loadInvitations()])
-                        .then(function () { showError(null); })
-                        .catch(fail);
+                function showModeSettings() {
+                    var managed = $('#kauswayHostMode').value === 'managed';
+                    show($('#kauswayManagedSettings'), managed);
+                    show($('#kauswayExternalSettings'), !managed);
                 }
+
+                function loadManagement() {
+                    return request('GET', 'Management').then(function (status) {
+                        hostUsable = status.mode !== 'managed' || status.state === 'running';
+                        show($('#kauswayHostDashboard'), hostUsable);
+                        show($('#kauswayManagedActions'), status.mode === 'managed');
+                        $('#kauswayManagementState').textContent = status.mode === 'managed'
+                            ? 'Managed host: ' + status.state + (status.target ? ' · ' + status.target : '') +
+                              (status.version ? ' · version ' + status.version : '') + '. Storage: ' + status.storage
+                            : 'External host: lifecycle remains owned by its terminal, manager or container supervisor.';
+                        $('#kauswayManagementError').textContent = status.error || '';
+                        show($('#kauswayManagementError'), !!status.error);
+                        $('#kauswayStartHost').disabled = status.state === 'running' || status.state === 'starting' || status.state === 'installing';
+                        $('#kauswayRestartHost').disabled = status.state !== 'running';
+                        if (!hostUsable) { clearInvitation(); show($('#kauswayRestart'), false); }
+                    });
+                }
+
+                function refreshAll() {
+                    return loadManagement().then(function () {
+                        if (!hostUsable) { showError(null); return; }
+                        return Promise.all([loadStatus(), loadSessions(), loadDevices(), loadInvitations()])
+                            .then(function () { showError(null); });
+                    }).catch(fail);
+                }
+
+                function loadConfiguration() {
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        $('#kauswayControlUrl').value = config.ControlUrl || '';
+                        $('#kauswayTokenFile').value = config.TokenFile || '';
+                        $('#kauswayHostMode').value = config.HostMode || 'external';
+                        $('#kauswayManagedEnabled').checked = !!config.ManagedHostEnabled;
+                        $('#kauswayManagedVersion').value = config.ManagedHostVersion || '0.7.0';
+                        $('#kauswayManagedExecutable').value = config.ManagedHostExecutable || '';
+                        $('#kauswayManagedOrigin').value = config.ManagedOrigin || '';
+                        $('#kauswayManagedRelay').value = config.ManagedRelayUrl || '';
+                        showModeSettings();
+                    });
+                }
+
+                $('#kauswayHostMode').addEventListener('change', showModeSettings);
+                [['kauswayStartHost', 'start'], ['kauswayStopHost', 'stop'], ['kauswayRestartHost', 'restart']].forEach(function (entry) {
+                    $('#' + entry[0]).addEventListener('click', function () {
+                        request('POST', 'Management/' + entry[1], {}).then(function () {
+                            return loadConfiguration();
+                        }).then(refreshAll).catch(fail);
+                    });
+                });
 
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        $('#kauswayControlUrl').value = config.ControlUrl || '';
-                        $('#kauswayTokenFile').value = config.TokenFile || '';
-                    });
-                    refreshAll().then(function () { Dashboard.hideLoadingMsg(); });
+                    loadConfiguration().then(refreshAll).catch(fail).then(function () { Dashboard.hideLoadingMsg(); });
                     clearInterval(refreshTimer);
                     refreshTimer = setInterval(function () {
                         if (activeInvitation && activeInvitation.expires_at <= Date.now() / 1000) { clearInvitation(); }
-                        Promise.all([loadStatus(), loadSessions(), loadInvitations()]).catch(fail);
+                        refreshAll();
                     }, 5000);
                 });
 
@@ -472,11 +564,17 @@
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         config.ControlUrl = $('#kauswayControlUrl').value.trim();
                         config.TokenFile = $('#kauswayTokenFile').value.trim();
-                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                        config.HostMode = $('#kauswayHostMode').value;
+                        config.ManagedHostEnabled = $('#kauswayManagedEnabled').checked;
+                        config.ManagedHostVersion = $('#kauswayManagedVersion').value.trim();
+                        config.ManagedHostExecutable = $('#kauswayManagedExecutable').value.trim();
+                        config.ManagedOrigin = $('#kauswayManagedOrigin').value.trim();
+                        config.ManagedRelayUrl = $('#kauswayManagedRelay').value.trim();
+                        return request('PUT', 'Management/Configuration', config);
                     }).then(function (result) {
-                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        Dashboard.alert('Host settings saved.');
                         return refreshAll();
-                    });
+                    }).catch(fail).then(function () { Dashboard.hideLoadingMsg(); });
                     return false;
                 });
             })();

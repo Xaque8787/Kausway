@@ -46,7 +46,7 @@ DOCS = ['docs/operations/native-hosts.md', 'docs/architecture/configuration-and-
         'apps/android-client/README.md',
         'docs/history/android-implementation-plan.md', 'docs/history/android-validation.md',
         'docs/getting-started/suite.md', 'docs/getting-started/host.md',
-        'docs/getting-started/local-testing.md', 'docs/integrations/jellyfin.md',
+        'docs/getting-started/local-testing.md', 'docs/integrations/jellyfin.md', 'docs/integrations/jellyfin-managed-host.md',
         'docs/development/ci.md', 'docs/development/versioning.md', 'docs/development/release-packaging.md',
         'docs/development/publishing.md', 'docs/operations/versions.md',
         'docs/operations/admin.md', 'docs/operations/manager.md', 'docs/operations/host-administration.md',

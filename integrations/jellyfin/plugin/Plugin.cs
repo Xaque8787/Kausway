@@ -10,8 +10,7 @@ using MediaBrowser.Model.Serialization;
 namespace Jellyfin.Plugin.Kausway;
 
 /// <summary>
-/// Admin plugin for a separately running kausway-host. It only talks to the host's control API and
-/// never starts or stops the host process.
+/// Dashboard adapter with opt-in supervision of a plugin-owned kausway-host.
 /// </summary>
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
@@ -31,6 +30,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     /// <summary>Gets the loaded plugin, set by Jellyfin when it constructs the plugin.</summary>
     public static Plugin? Instance { get; private set; }
+
+    internal static event Action? ConfigurationSaved;
+    internal object ConfigurationGate { get; } = new();
+
+    /// <inheritdoc />
+    public override void UpdateConfiguration(BasePluginConfiguration configuration)
+    {
+        lock (ConfigurationGate)
+        {
+            base.UpdateConfiguration(configuration);
+            ConfigurationSaved?.Invoke();
+        }
+    }
 
     /// <inheritdoc />
     public override string Name => "Kausway Remote Access";

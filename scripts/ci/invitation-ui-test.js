@@ -101,4 +101,63 @@ async function jellyfin() {
   assert.equal(f.element('#kauswayInviteCode').value, '');
   assert.equal(f.element('#kauswayInviteLink').value, '');
 }
-(async () => { await admin(); await jellyfin(); console.log('Invitation UI handlers passed: opt-in, both inputs, copying, status, expiry, page exit and retirement.'); })().catch(error => { console.error(error); process.exitCode = 1; });
+async function jellyfinManaged() {
+  const f = fixture();
+  let config = {HostMode: 'external', ManagedHostEnabled: false, ManagedHostVersion: '0.7.0'};
+  let state = 'external';
+  const requests = [];
+  f.context.Dashboard.showLoadingMsg = () => {};
+  f.context.Dashboard.hideLoadingMsg = () => {};
+  f.context.ApiClient.getPluginConfiguration = async () => ({...config});
+  f.context.fetch = async (url, options) => {
+    const endpoint = url.replace('JellyfinKausway/', '');
+    requests.push({endpoint, method: options.method, body: options.body && JSON.parse(options.body)});
+    let result = {};
+    if (endpoint === 'Management/Configuration') {
+      config = JSON.parse(options.body);
+      state = config.HostMode === 'managed' ? (config.ManagedHostEnabled ? 'running' : 'stopped') : 'external';
+    } else if (endpoint === 'Management') {
+      result = {mode: config.HostMode, enabled: config.ManagedHostEnabled, state, target: 'x86_64-unknown-linux-musl', version: '0.7.0', storage: '/config/config/kausway'};
+    } else if (endpoint.startsWith('Management/')) {
+      config.ManagedHostEnabled = endpoint !== 'Management/stop';
+      state = config.ManagedHostEnabled ? 'running' : 'stopped';
+    } else if (endpoint === 'Status') {
+      result = {policy: {configured: 'auto', enforcement: 'not_restricted', restart_required: false},
+        websocket: {enabled: true, origin_header: 'rewrite'}, relay: {mode: 'disabled'}, sessions: 0, devices: 0, uptime_secs: 1};
+    } else if (endpoint === 'Sessions') { result = {sessions: []}; }
+    else if (endpoint === 'Devices') { result = {devices: []}; }
+    else if (endpoint === 'Invitations') { result = {invitations: []}; }
+    return {ok: true, status: 200, text: async () => JSON.stringify(result)};
+  };
+  const html = fs.readFileSync(path.join(root, 'integrations/jellyfin/plugin/Configuration/configPage.html'), 'utf8');
+  vm.runInContext([...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('\n'), f.context);
+  const flush = async () => { for (let i = 0; i < 8; i++) await settle(); };
+  f.page.listeners.pageshow(); await flush();
+  assert.equal(f.element('#kauswayHostMode').value, 'external');
+  f.element('#kauswayHostMode').value = 'managed';
+  f.element('#kauswayHostMode').listeners.change();
+  assert.equal(f.element('#kauswayExternalSettings').classList.contains('kausway-hidden'), true);
+  f.element('#kauswayManagedEnabled').checked = true;
+  f.element('#kauswayManagedVersion').value = '0.7.0';
+  f.element('#kauswaySettingsForm').listeners.submit({preventDefault() {}}); await flush();
+  assert.equal(config.HostMode, 'managed');
+  assert.equal(config.ManagedHostEnabled, true);
+  assert.equal(config.ManagedHostExecutable, '');
+  assert.match(f.element('#kauswayManagementState').textContent, /running/);
+  f.element('#kauswayStopHost').listeners.click(); await flush();
+  assert.equal(config.ManagedHostEnabled, false);
+  assert.equal(f.element('#kauswayHostDashboard').classList.contains('kausway-hidden'), true);
+  const before = requests.length;
+  f.intervals[0](); await flush();
+  assert.deepEqual(requests.slice(before).map(request => request.endpoint), ['Management']);
+  f.element('#kauswayStartHost').listeners.click(); await flush();
+  assert.equal(config.ManagedHostEnabled, true);
+  assert.equal(f.element('#kauswayHostDashboard').classList.contains('kausway-hidden'), false);
+  f.element('#kauswayRestartHost').listeners.click(); await flush();
+  assert.equal(requests.some(request => request.endpoint === 'Management/restart' && request.method === 'POST'), true);
+  f.element('#kauswayManagedVersion').value = '0.7.1';
+  f.intervals[0](); await flush();
+  assert.equal(f.element('#kauswayManagedVersion').value, '0.7.1'); // Polling must not overwrite unsaved input.
+  f.page.listeners.pagehide();
+}
+(async () => { await admin(); await jellyfin(); await jellyfinManaged(); console.log('Dashboard handlers passed: invitation lifecycle, managed/external settings, start/stop/restart and unsaved-input preservation.'); })().catch(error => { console.error(error); process.exitCode = 1; });
