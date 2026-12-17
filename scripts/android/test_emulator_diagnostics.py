@@ -164,6 +164,15 @@ class DiagnosticsTests(unittest.TestCase):
             result = subprocess.run(['bash', str(scripts / 'emulator-e2e.sh')], env=env,
                                     text=True, capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 37, result.stdout + result.stderr)
+            diagnostics = root / 'dist/android-emulator-diagnostics/all'
+            self.assertTrue((diagnostics / 'network-readiness.json').is_file())
+            # A prepared CI boot must never run network preparation a second
+            # time or mix test output with the failed first boot's diagnostics.
+            (scripts / 'wait-emulator-network.py').write_text('raise SystemExit(99)\n')
+            result = subprocess.run(['bash', str(scripts / 'emulator-e2e.sh'), 'all', '--network-prepared'],
+                                    env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 37, result.stdout + result.stderr)
+            self.assertTrue((diagnostics / 'acceptance/host-routes.json').is_file())
 
 
 if __name__ == '__main__':

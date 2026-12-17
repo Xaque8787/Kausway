@@ -59,12 +59,19 @@ this change does not edit repository protection settings.
 
 ## Android emulator networking
 
-The phone and TV CI fixtures run `adb -e shell svc wifi disable` and verify
-Android's Wi-Fi service reports Wi-Fi disabled. A successful shell exit is a
-request result, not proof of the resulting state. During the existing 30-second
-readiness window, setup re-applies that request at most once every five seconds
-if Wi-Fi remains enabled or becomes enabled again. This happens before the
-host/client tests; failed pairing is never retried. Before starting a fixture, `eth0`
+Each disposable CI emulator has a 60-second network setup window. The launcher
+targets its ADB serial and checks which service can bring up `eth0`. On images
+advertising telephony data it requests `svc data enable` before disabling Wi-Fi.
+On images without that feature it requests `ip link set dev eth0 up` if the
+interface is down. This request can be denied. The launcher never requests root,
+sets a static IP or injects a default route.
+
+Setup runs `svc wifi disable` and checks both the Wi-Fi service and the saved
+`wifi_on` setting. It can repeat the request at five-second intervals if Wi-Fi
+stays enabled or returns. If Wi-Fi is off and `eth0` is still down without an
+address after 12 seconds, setup makes one recovery attempt. It cycles cellular
+data only if the initial enable request succeeded. Otherwise it repeats the
+activation request where supported. Before starting a fixture, `eth0`
 must retain a usable IPv4 address and be Android's active default interface with
 an IPv4 default route for three seconds. An address on `eth0` alone is insufficient:
 Android can still select `wlan0` while both interfaces have addresses. The emulator
@@ -96,8 +103,10 @@ production client address selection. It does not by itself prove the cause of
 the intermittent handshake timeout.
 
 For a manually started emulator, `scripts/android/emulator-e2e.sh` accepts any
-usable IPv4 interface by default. Set `KAUSWAY_EMULATOR_INTERFACE=eth0` to require
-the same setup as CI, including disabling virtual Wi-Fi. A different requested
+usable IPv4 interface by default with a 30-second deadline. Set
+`KAUSWAY_EMULATOR_INTERFACE=eth0` to require the same network checks as CI,
+including disabling virtual Wi-Fi. Direct shell runs never cycle data or
+replace the emulator. A different requested
 interface must also be the active default interface, but does not change Wi-Fi.
 Failure diagnostics in `network-readiness.json` include the requested interface,
 parsed default network/interface/IPv4-route status, Wi-Fi disabled status,
@@ -112,7 +121,7 @@ not saved.
 
 The Android workflow installs the phone/TV images and uses the CI-only
 `scripts/android/run-emulator.py` launcher for each emulator. The launcher creates
-the selected AVD home and verifies the AVD configuration/registration at an explicit
+an isolated temporary AVD home per boot and verifies the AVD configuration/registration at an explicit
 data path before launching. This prevents `avdmanager`
 silently falling back to another home on a fresh runner. It then waits for
 the selected ADB transport, boot completion and responsive package/settings
@@ -124,9 +133,12 @@ readiness again.
 Only fixed idempotent setup operations recover from transient ADB disconnects or
 timeouts. An unexplained empty ADB status 255 is also treated as a bounded startup
 transport failure. Permission errors, other command errors and incorrect settings
-readback fail setup. The launcher executes the existing acceptance script exactly
-once and preserves its failure status even if cleanup also fails. It never restarts
-the emulator or reruns acceptance to turn a failing test green.
+readback fail setup. Only a network readiness timeout allows a second boot.
+After confirmed cleanup the launcher creates a fresh AVD with the same profile,
+image and port. A second timeout fails the job. GitHub warnings flag recovery
+and recreation. Once network readiness passes, the launcher executes the
+acceptance script once and preserves its failure status even if cleanup also
+fails. Pairing, Range, lifecycle and companion failures cannot initiate a retry.
 
 The launcher owns a separate emulator process group and cleans it up even when ADB
 is unavailable, then waits for the serial and console/ADB ports to disappear.
@@ -134,9 +146,13 @@ An already registered emulator or occupied selected port prevents a new launch.
 The existing phone-to-TV ADB reset remains in place.
 
 Download the usual Android test-results artifact and inspect
-`android-emulator-diagnostics/all/startup/` for phone or
-`companion-tv/startup/` for TV. `startup.json` records readiness probes, setup
-verification, whether acceptance started, exit status and cleanup. The raw
+`android-emulator-diagnostics/all/` for phone or `companion-tv/` for TV.
+Each `attempt-1/` or `attempt-2/` directory refers to a boot within one GitHub
+run attempt. `startup.json` records emulator and image revisions, readiness
+probes, setup verification, whether acceptance started, exit status and cleanup.
+`network-readiness.json` includes link flags, IPv4 addresses, default network
+transitions and the blocking condition. `network-recovery.json` records the
+activation method, timing and command results. The raw
 `emulator-startup.log` is frozen before application tests start; no application
 logcat or invitation arguments are added to startup diagnostics. These files are
 retained even if startup fails before the usual network/test fixture can run.
@@ -151,7 +167,8 @@ initialization leaves it disabled; the public Kotlin API and pairing timeout are
 unchanged. There are no new dependency versions or automatic test retries.
 
 Download `android-sdk-test-results-<sha>-run<id>-attempt<n>` and inspect
-`android-emulator-diagnostics/all/` for the phone or `companion-tv/` for TV:
+`android-emulator-diagnostics/all/acceptance/` for the phone or
+`companion-tv/acceptance/` for TV:
 
 - `native-events.log` and `native-events-final.log`: native Iroh/QUIC event
   locations, classified socket errors, socket addresses, native operation

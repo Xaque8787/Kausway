@@ -9,6 +9,9 @@ pids=()
 observer_pid=
 diagnostic_args=()
 diagnostics="$root/dist/android-emulator-diagnostics/$mode"
+if [ "${2:-}" = --network-prepared ]; then
+  diagnostics="$diagnostics/acceptance"
+fi
 mkdir -p "$diagnostics"
 cleanup() {
   result=$?
@@ -61,7 +64,10 @@ if [ -n "${KAUSWAY_EMULATOR_INTERFACE:-}" ]; then
     readiness+=(--disable-wifi)
   fi
 fi
-"${readiness[@]}"
+# CI has already verified this boot. Direct invocations still prepare their own network.
+if [ "${2:-}" != --network-prepared ]; then
+  "${readiness[@]}"
+fi
 # Select the real runner route once for both invitations and the echo preflight.
 runner_ip=$(python3 "$root/scripts/android/rewrite-emulator-invite.py" \
   --select-runner-route "$diagnostics/invitation-route.json")

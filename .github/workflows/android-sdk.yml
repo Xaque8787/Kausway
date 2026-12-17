@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      # The fixture explicitly disables Wi-Fi with ADB and verifies the active
+      # The launcher explicitly disables Wi-Fi with ADB and verifies the active
       # default network uses eth0 (an eth0 address alone is insufficient).
       # Keep real-host regression tests on stable virtual Ethernet. Physical Wi-Fi/mobile
       # transitions remain device acceptance tests; SDK refresh/cancellation is
@@ -111,7 +111,7 @@ jobs:
         run: command -v tcpdump || (sudo apt-get update && sudo apt-get install -y tcpdump)
       - name: Install phone and TV emulator images
         run: sdkmanager 'emulator' 'system-images;android-35;default;x86_64' 'system-images;android-36;android-tv;x86_64'
-      - name: Android JNI lifecycle and real-host Range test
+      - name: Phone emulator setup, Android JNI lifecycle and real-host Range test
         run: |
           python3 scripts/android/run-emulator.py --api-level 35 --target default \
             --profile pixel_2 --avd-name test --port 5554 --mode all
@@ -128,7 +128,7 @@ jobs:
           adb kill-server
           adb start-server
           python3 scripts/android/wait-emulator-exit.py --port 5554 --timeout 60
-      - name: Android TV companion and background consumer test
+      - name: Android TV emulator setup, companion and background consumer test
         run: |
           python3 scripts/android/run-emulator.py --api-level 36 --target android-tv \
             --profile tv_1080p --avd-name companion-tv --port 5556 --mode companion-tv

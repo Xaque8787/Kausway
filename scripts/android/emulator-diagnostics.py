@@ -147,11 +147,12 @@ def main():
             status[name] = {'started': True}
             if packets:
                 def read_packets():
-                    while line := process.stdout.readline(4096):
-                        record = packet_record(line)
-                        if record:
-                            output.write(json.dumps(record) + '\n')
-                            output.flush()
+                    with process.stdout as packets_in:
+                        while line := packets_in.readline(4096):
+                            record = packet_record(line)
+                            if record:
+                                output.write(json.dumps(record) + '\n')
+                                output.flush()
                 reader = threading.Thread(target=read_packets, daemon=True)
                 reader.start()
                 readers.append(reader)

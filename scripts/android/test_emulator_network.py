@@ -23,7 +23,8 @@ def connectivity_dump(network=101, interface='eth0', route=True):
 
 class EmulatorNetworkTests(unittest.TestCase):
     def run_readiness(self, responses, interface='eth0', networks=None, wifi=None, disable_wifi=False,
-                      setup_code=0, setup_text='', services=None, reconcile_after=None):
+                      setup_code=0, setup_text='', services=None, reconcile_after=None, serial=None,
+                      telephony=True, link_result=0, service_delayed=False):
         self.clock = 0.0
         self.observations = []
         pending = iter(responses)
@@ -40,6 +41,18 @@ class EmulatorNetworkTests(unittest.TestCase):
         def query(command, **kwargs):
             nonlocal last, last_network, last_wifi, last_service
             self.commands.append(command)
+            if serial:
+                self.assertEqual(command[:4], ['adb', '-s', serial, 'shell'])
+                if command[4:6] == ['pm', 'has-feature']:
+                    return subprocess.CompletedProcess(command, int(not telephony), str(telephony).lower(), '')
+                if command[4:6] == ['svc', 'data']:
+                    self.assertTrue(telephony)
+                    if service_delayed and self.commands.count(command) == 1:
+                        return subprocess.CompletedProcess(command, 20, '', "cmd: Can't find service: phone")
+                    return subprocess.CompletedProcess(command, 0, '', '')
+                if command[4:7] == ['ip', 'link', 'set']:
+                    return subprocess.CompletedProcess(command, link_result, '',
+                        'Permission denied SECRET' if link_result else '')
             if command[-3:] == ['svc', 'wifi', 'disable']:
                 return subprocess.CompletedProcess(command, setup_code, setup_text, '')
             if command[-2:] == ['dumpsys', 'connectivity']:
@@ -79,11 +92,63 @@ class EmulatorNetworkTests(unittest.TestCase):
                  patch.object(module.subprocess, 'run', side_effect=query), \
                  patch('builtins.print'):
                 try:
-                    module.wait_for_network(output, interface, disable_wifi=disable_wifi)
+                    module.wait_for_network(output, interface, disable_wifi=disable_wifi, serial=serial)
                     error = None
-                except SystemExit as caught:
+                except module.NetworkSetupError as caught:
                     error = caught
+            if serial:
+                self.actions = json.loads((output.parent / 'network-recovery.json').read_text())
             return json.loads(output.read_text()), error
+
+    # Reduced phone snapshots from run 49379287218, attempts 3 and 4.
+    down = '15: eth0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN group default qlen 1000'
+    up = ('15: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP group default\n'
+          '    inet 10.0.2.15/24 brd 10.0.2.255 scope global eth0')
+    wifi_default = connectivity_dump(100, 'wlan0')
+
+    def test_ci_handoff_to_ethernet_is_stable_without_recovery(self):
+        state, error = self.run_readiness([self.down, self.down, self.up], serial='emulator-5554',
+            disable_wifi=True, networks=[self.wifi_default, connectivity_dump(101)])
+        self.assertIsNone(error)
+        self.assertFalse(state['recovery_attempted'])
+        self.assertEqual(state['setup_history'][0]['default_network']['interface'], 'wlan0')
+        self.assertEqual(state['setup_history'][-1]['ipv4'], ['10.0.2.15'])
+        self.assertTrue(state['setup_history'][-1]['link']['carrier'])
+        self.assertEqual(state['observed_stable_seconds'], 3)
+        commands = [c[4:] for c in self.commands if c[4] == 'svc']
+        self.assertEqual(commands, [['svc', 'data', 'enable'], ['svc', 'wifi', 'disable']])
+
+    def test_ci_no_default_after_wifi_disabled_has_one_recovery_and_a_hard_deadline(self):
+        state, error = self.run_readiness([self.down], serial='emulator-5554', disable_wifi=True,
+                                         networks=[self.wifi_default, 'Active default network: none'])
+        self.assertIsInstance(error, module.NetworkTimeout)
+        self.assertEqual(self.clock, 60)
+        self.assertEqual(state['blocked_by'], 'eth0 administratively down')
+        self.assertEqual(len(state['wifi_disable_attempts']), 1)
+        self.assertFalse(state['ready'])
+        self.assertEqual([a['operation'] for a in self.actions],
+                         ['initial', 'prepare_data_enable', 'recover_data_disable', 'recover_data_enable'])
+
+    def test_ci_late_data_recovery_must_still_pass_stability_check(self):
+        state, error = self.run_readiness([self.down] * 71 + [self.up], serial='emulator-5554',
+            disable_wifi=True, service_delayed=True, networks=[''] * 70 + [connectivity_dump()])
+        self.assertIsNone(error)
+        self.assertTrue(state['recovery_attempted'])
+        self.assertEqual(self.clock, 38)
+        self.assertEqual(self.actions[1]['errors'], ['service_unavailable'])
+        self.assertEqual([a['operation'] for a in self.actions],
+                         ['initial', 'prepare_data_enable', 'recover_data_enable'])
+
+    def test_tv_link_request_is_optional_but_readiness_is_mandatory(self):
+        for link_result, last in [(0, self.down), (1, self.up)]:
+            with self.subTest(link_result=link_result):
+                state, error = self.run_readiness([self.down, last], serial='emulator-5556',
+                    disable_wifi=True, telephony=False, link_result=link_result)
+                self.assertEqual(state['ready'], last == self.up)
+                self.assertEqual(error is None, state['ready'])
+                self.assertEqual(self.actions[1]['operation'], 'prepare_link_up')
+                self.assertEqual(self.actions[1]['exit_code'], link_result)
+                self.assertNotIn('SECRET', str(self.actions))
 
     def test_waits_for_stable_address_after_address_change_and_query_failure(self):
         state, error = self.run_readiness([

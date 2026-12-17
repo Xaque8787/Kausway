@@ -24,6 +24,25 @@ class StartupError(RuntimeError):
     pass
 
 
+def script_module(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+network = script_module('wait-emulator-network')
+
+
+def package_revision(directory):
+    properties = directory / 'source.properties'
+    if properties.is_file():
+        for line in properties.read_text().splitlines():
+            if line.startswith('Pkg.Revision='):
+                return line.partition('=')[2].strip()
+    return None
+
+
 def readable_setting(value):
     if value == 'null':
         return True
@@ -135,10 +154,18 @@ class Runner:
         self.report['phase'] = 'ready'
         self.record('configured')
 
+    def prepare_network(self):
+        self.report['phase'] = 'network'
+        self.record('network_started')
+        interface = os.environ.get('KAUSWAY_EMULATOR_INTERFACE') or None
+        network.wait_for_network(self.directory / 'network-readiness.json', interface,
+                                 disable_wifi=interface == 'eth0', serial=self.serial)
+        self.record('network_ready')
+
     def test(self, mode):
-        self.report.update(phase='tests', test_started=True)
+        self.report.update(phase='acceptance', test_started=True)
         self.record('test_started')
-        result = subprocess.run(['bash', str(ROOT / 'scripts/android/emulator-e2e.sh'), mode], cwd=ROOT,
+        result = subprocess.run(['bash', str(ROOT / 'scripts/android/emulator-e2e.sh'), mode, '--network-prepared'], cwd=ROOT,
                                 env={**os.environ, 'ANDROID_SERIAL': self.serial, 'EMULATOR_PORT': str(self.port)})
         self.report['test_exit_code'] = result.returncode
         self.record('test_finished', exit_code=result.returncode)
@@ -169,10 +196,7 @@ class Runner:
                 except subprocess.TimeoutExpired:
                     continue
             self.process.wait(timeout=5)
-        spec = importlib.util.spec_from_file_location('emulator_exit', Path(__file__).with_name('wait-emulator-exit.py'))
-        waiter = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(waiter)
-        waiter.wait_for_exit(self.port, 30)
+        script_module('wait-emulator-exit').wait_for_exit(self.port, 30)
         self.record('cleanup_complete', emulator_exit_code=self.process.returncode)
 
 
@@ -205,10 +229,12 @@ def create_avd(args, avd_home, environment):
         output.write('\nhw.cpu.ncore=2\n')
 
 
-def execute(args):
-    runner = Runner(args.port, ROOT / f'dist/android-emulator-diagnostics/{args.mode}/startup',
+def run_attempt(args, attempt):
+    runner = Runner(args.port, ROOT / f'dist/android-emulator-diagnostics/{args.mode}/attempt-{attempt}',
                     boot_timeout=args.boot_timeout)
+    runner.report['boot_attempt'] = attempt
     result = 1
+    retry = False
     frozen = False
     with tempfile.TemporaryDirectory(prefix='kausway-emulator-') as temporary:
         log = Path(temporary) / 'emulator.log'
@@ -218,11 +244,13 @@ def execute(args):
         try:
             require_free(args.port)
             sdk = Path(os.environ['ANDROID_HOME'])
-            avd_home = Path(os.environ.get('ANDROID_AVD_HOME', str(
-                Path(os.environ.get('ANDROID_USER_HOME', str(Path.home() / '.android'))) / 'avd'))).resolve()
+            # Each boot owns its registration and userdata, even when reusing the serial.
+            avd_home = Path(temporary) / 'avd'
             environment = {**os.environ, 'ANDROID_AVD_HOME': str(avd_home)}
             image = f'system-images;android-{args.api_level};{args.target};x86_64'
-            print(f'Creating {args.avd_name} ({image}) on {runner.serial}', flush=True)
+            print(f'Creating {args.avd_name} ({image}) on {runner.serial}, boot {attempt}/2', flush=True)
+            runner.report.update(emulator_version=package_revision(sdk / 'emulator'),
+                                 system_image=image, image_revision=package_revision(sdk.joinpath(*image.split(';'))))
             create_avd(args, avd_home, environment)
             runner.report['phase'] = 'boot'
             runner.record('launch', api_level=args.api_level, target=args.target, profile=args.profile)
@@ -232,25 +260,44 @@ def execute(args):
                     start_new_session=True, env=environment)
             runner.wait_ready(time.monotonic() + runner.boot_timeout)
             runner.configure()
-            freeze_log()
-            frozen = True
-            print('Emulator ADB, Android services and animation settings are stable; starting acceptance once.', flush=True)
-            result = runner.test(args.mode)
-        except (StartupError, OSError, subprocess.SubprocessError) as error:
+            print('Android services ready. Preparing emulator networking.', flush=True)
+            try:
+                runner.prepare_network()
+            except network.NetworkTimeout as error:
+                runner.record('network_timeout', reason=str(error))
+                retry = attempt == 1
+                print(f'{error} See {runner.directory}', file=sys.stderr)
+            else:
+                runner.alive()
+                freeze_log()
+                frozen = True
+                print('Network ready. Starting acceptance once.', flush=True)
+                result = runner.test(args.mode)
+        except (StartupError, network.NetworkSetupError, OSError, subprocess.SubprocessError) as error:
             runner.record('failure', error_type=type(error).__name__)
             print(f'Emulator runner failed: {error}. See {runner.directory}', file=sys.stderr)
         finally:
-            if not frozen:
-                freeze_log()
             try:
                 runner.stop()
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                retry = False
                 runner.record('cleanup_failed', error_type=type(error).__name__)
                 print(f'Emulator cleanup failed: {type(error).__name__}', file=sys.stderr)
                 if result == 0:
                     result = 1
+            if not frozen:
+                freeze_log()
             runner.report['exit_code'] = result
             runner.record('finished')
+    # Only an expired network gate followed by successful cleanup permits recreation.
+    return None if retry else result
+
+
+def execute(args):
+    result = run_attempt(args, 1)
+    if result is None:
+        print(f'::warning::{args.mode} network readiness timed out. Retrying setup with a fresh emulator.', flush=True)
+        result = run_attempt(args, 2)
     return result
 
 

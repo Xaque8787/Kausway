@@ -125,7 +125,8 @@ class EmulatorRunnerTests(unittest.TestCase):
             self.assertEqual(self.runner.test('companion-tv'), 37)
         self.assertEqual(run.call_count, 1)
         ready.assert_not_called()
-        self.assertEqual(run.call_args.args[0], ['bash', str(module.ROOT / 'scripts/android/emulator-e2e.sh'), 'companion-tv'])
+        self.assertEqual(run.call_args.args[0], ['bash', str(module.ROOT / 'scripts/android/emulator-e2e.sh'),
+                                                 'companion-tv', '--network-prepared'])
         self.assertEqual(run.call_args.kwargs['env']['ANDROID_SERIAL'], 'emulator-5556')
         self.assertNotIn('kauswayInvite', (self.runner.directory / 'startup.json').read_text())
 
@@ -154,14 +155,10 @@ class EmulatorRunnerTests(unittest.TestCase):
     def test_execute_preserves_test_exit_and_freezes_only_startup_log(self):
         args = argparse.Namespace(port=5556, api_level=36, target='android-tv', profile='tv_1080p',
                                   avd_name='companion-tv', mode='companion-tv', boot_timeout=600)
-        avd = self.root / 'avd/companion-tv.avd'
-        avd.mkdir(parents=True)
-        (avd / 'config.ini').write_text('hw.cpu.ncore=1\n')
-        (avd.parent / 'companion-tv.ini').write_text(f'path={avd}\n')
         def popen(*arguments, **options):
             options['stdout'].write(b'emulator startup\n')
             options['stdout'].flush()
-            return Mock()
+            return Mock(**{'poll.return_value': None})
         for test_exit, startup_failure, expected in [(37, None, 37), (0, None, 1),
                                                     (None, module.StartupError('ADB never stabilized'), 1)]:
             def tests(self, mode):
@@ -170,8 +167,8 @@ class EmulatorRunnerTests(unittest.TestCase):
             with self.subTest(test_exit=test_exit), contextlib.redirect_stdout(io.StringIO()), \
                  contextlib.redirect_stderr(io.StringIO()), patch.object(module, 'ROOT', self.root), \
                  patch.object(module, 'require_free'), \
-                 patch.dict(module.os.environ, {'ANDROID_HOME': '/sdk', 'ANDROID_AVD_HOME': str(avd.parent)}), \
-                 patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)), \
+                 patch.dict(module.os.environ, {'ANDROID_HOME': '/sdk'}), \
+                 patch.object(module, 'create_avd') as create, patch.object(module.network, 'wait_for_network'), \
                  patch.object(module.subprocess, 'Popen', side_effect=popen) as launch, \
                  patch.object(module.Runner, 'wait_ready'), \
                  patch.object(module.Runner, 'configure', side_effect=startup_failure), \
@@ -179,13 +176,60 @@ class EmulatorRunnerTests(unittest.TestCase):
                  patch.object(module.Runner, 'stop', side_effect=RuntimeError('cleanup also failed')):
                 self.assertEqual(module.execute(args), expected)
                 self.assertEqual(acceptance.call_count, 0 if startup_failure else 1)
-            directory = self.root / 'dist/android-emulator-diagnostics/companion-tv/startup'
+            directory = self.root / 'dist/android-emulator-diagnostics/companion-tv/attempt-1'
             self.assertEqual((directory / 'emulator-startup.log').read_text(), 'emulator startup\n')
             report = json.loads((directory / 'startup.json').read_text())
             self.assertEqual(report['exit_code'], expected)
             self.assertEqual(report['test_started'], startup_failure is None)
             self.assertTrue(launch.call_args.kwargs['start_new_session'])
-            self.assertEqual(launch.call_args.kwargs['env']['ANDROID_AVD_HOME'], str(avd.parent))
+            self.assertEqual(launch.call_args.kwargs['env']['ANDROID_AVD_HOME'], str(create.call_args.args[1]))
+
+    def test_only_network_timeout_with_clean_teardown_can_replace_a_boot(self):
+        timeout = module.network.NetworkTimeout('eth0 down')
+        args = argparse.Namespace(port=5554, api_level=35, target='default', profile='pixel_2',
+                                  avd_name='test', mode='all', boot_timeout=600)
+        for outcomes, cleanup_error, test_exit, expected in [
+            ([None], None, 0, 0),
+            ([None], None, 1, 1),
+            ([timeout, None], None, 37, 37),
+            ([timeout, None], None, 0, 0),
+            ([timeout, timeout], None, None, 1),
+            ([timeout], RuntimeError('ports occupied'), None, 1),
+            ([module.network.NetworkSetupError('permission denied')], None, None, 1),
+        ]:
+            calls = []
+            def stop():
+                calls.append('stop')
+                if cleanup_error:
+                    raise cleanup_error
+            def prepared(*args, **kwargs):
+                calls.append('network')
+                self.assertEqual(kwargs['serial'], 'emulator-5554')
+                self.assertTrue(kwargs['disable_wifi'])
+                failure = outcomes[calls.count('network') - 1]
+                if failure:
+                    raise failure
+            def acceptance(*args, **kwargs):
+                calls.append('acceptance')
+                return subprocess.CompletedProcess([], test_exit)
+
+            with self.subTest(outcomes=outcomes, test_exit=test_exit), contextlib.redirect_stdout(io.StringIO()) as out, \
+                 contextlib.redirect_stderr(io.StringIO()), patch.object(module, 'ROOT', self.root), \
+                 patch.dict(module.os.environ, {'ANDROID_HOME': '/sdk', 'KAUSWAY_EMULATOR_INTERFACE': 'eth0'}), \
+                 patch.object(module, 'require_free', side_effect=lambda port: calls.append('preflight')), \
+                 patch.object(module, 'create_avd') as create, patch.object(module.Runner, 'wait_ready'), \
+                 patch.object(module.subprocess, 'Popen', return_value=Mock(**{'poll.return_value': None})), \
+                 patch.object(module.Runner, 'configure'), patch.object(module.Runner, 'stop', side_effect=stop), \
+                 patch.object(module.network, 'wait_for_network', side_effect=prepared), \
+                 patch.object(module.subprocess, 'run', side_effect=acceptance):
+                self.assertEqual(module.execute(args), expected)
+                self.assertEqual(calls, ['preflight', 'network', 'stop'] * (len(outcomes) - 1)
+                                 + ['preflight', 'network'] + ([] if test_exit is None else ['acceptance']) + ['stop'])
+                self.assertEqual(len({c.args[1] for c in create.call_args_list}), len(outcomes))
+                self.assertEqual('::warning::' in out.getvalue(), len(outcomes) == 2)
+                for index, failure in enumerate(outcomes, 1):
+                    report = self.root / f'dist/android-emulator-diagnostics/all/attempt-{index}/startup.json'
+                    self.assertEqual(json.loads(report.read_text())['test_started'], failure is None)
 
     def test_fresh_avd_home_is_created_before_avdmanager_and_data_path_is_explicit(self):
         args = argparse.Namespace(api_level=35, target='default', profile='pixel_2', avd_name='test')
