@@ -232,18 +232,7 @@ jobs:
         working-directory: .
         run: |
           dotnet publish integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj -c Release -o "$RUNNER_TEMP/plugin-publish"
-          sh scripts/packaging/package-plugin.sh "$RUNNER_TEMP/plugin-publish" integrations/jellyfin/meta.json "$RUNNER_TEMP/plugin-layout"
-          mkdir -p "$RUNNER_TEMP/plugin-artifact"
-          python3 - "$RUNNER_TEMP/plugin-layout" "$RUNNER_TEMP/plugin-artifact" <<'PYZIP'
-          from pathlib import Path
-          import shutil, sys
-          layout, output = map(Path, sys.argv[1:])
-          folders = list(layout.iterdir())
-          assert len(folders) == 1
-          for license in ['LICENSE-MIT', 'LICENSE-APACHE']:
-              shutil.copyfile(Path.cwd() / license, folders[0] / license)
-          shutil.make_archive(str(output / folders[0].name), 'zip', layout)
-          PYZIP
+          python3 scripts/packaging/package-plugin-zip.py "$RUNNER_TEMP/plugin-publish" "$RUNNER_TEMP/plugin-artifact"
           cd "$RUNNER_TEMP/plugin-artifact"
           sha256sum ./*.zip > SHA256SUMS
           cd "$GITHUB_WORKSPACE"

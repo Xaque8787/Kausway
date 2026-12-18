@@ -154,8 +154,9 @@ class PackageTests(unittest.TestCase):
         numeric = plugin_version(self.release)
         with zipfile.ZipFile(plugin / f'JellyfinKausway_{numeric}.zip', 'w') as output:
             for name in ['Jellyfin.Plugin.Kausway.dll', 'LICENSE-MIT', 'LICENSE-APACHE']:
-                output.writestr(f'JellyfinKausway_{numeric}/{name}', b'fixture')
-            output.writestr(f'JellyfinKausway_{numeric}/meta.json', json.dumps({'version': numeric}))
+                output.writestr(name, b'fixture')
+            meta = json.loads((ROOT / 'integrations/jellyfin/meta.json').read_text())
+            output.writestr('meta.json', json.dumps(dict(meta, version=numeric)))
         self.generic(plugin, 'jellyfin-plugin')
         sdk = self.inputs / 'sdk'
         sdk.mkdir()
@@ -206,6 +207,22 @@ class PackageTests(unittest.TestCase):
         assemble(self.inputs, output, 'suite', self.release, self.sha, '11', 1)
         manifest = output / 'RELEASE-MANIFEST.json'
         info = json.loads(manifest.read_text())
+        plugin = next(output.glob('Jellyfin*.zip'))
+        with zipfile.ZipFile(plugin) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        with zipfile.ZipFile(plugin, 'w') as archive:
+            for name, data in files.items():
+                archive.writestr(f'{plugin.stem}/{name}', data)
+        checksum = digest(plugin)
+        info['assets'][plugin.name] = {'size': plugin.stat().st_size, 'sha256': checksum}
+        (output / (plugin.name + '.sha256')).write_text(f'{checksum}  {plugin.name}\n')
+        info['layout_version'] = 2
+        manifest.write_text(json.dumps(info))
+        (output / 'SHA256SUMS').write_text(''.join(f'{digest(path)}  {path.name}\n' for path in sorted(output.iterdir())
+                                                 if path.name != 'SHA256SUMS'))
+        with self.assertRaisesRegex(ValueError, 'Current release layout required'):
+            verify_candidate(output, 'suite', self.release)
+        verify_candidate(output, 'suite', self.release, allow_legacy=True)
         legacy = set(assets('suite', self.release, 1))
         for name in set(info['assets']) - legacy:
             (output / name).unlink()

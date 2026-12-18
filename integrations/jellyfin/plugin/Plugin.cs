@@ -48,7 +48,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override string Name => "Kausway Remote Access";
 
     /// <inheritdoc />
-    public override string Description => "Manage private peer-to-peer remote access through kausway-host.";
+    public override string Description => "Manage private remote access using a plugin-managed or external Kausway host.";
 
     /// <inheritdoc />
     public override Guid Id => Guid.Parse(PluginId);

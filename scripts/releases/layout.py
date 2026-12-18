@@ -5,7 +5,7 @@ LEGACY_TARGETS = ('x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl',
                   'aarch64-linux-android', 'armv7-linux-androideabi')
 DESKTOP_TARGETS = ('aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc')
 TARGETS = LEGACY_TARGETS + DESKTOP_TARGETS
-LAYOUT_VERSION = 2
+LAYOUT_VERSION = 3
 SUITE = ['kausway', 'kausway-host', 'kausway-admin']
 CLIENT = ['kausway-test-client']
 
@@ -38,7 +38,7 @@ def archive_name(component, version, target):
 
 
 def assets(track, release, layout_version=LAYOUT_VERSION):
-    if type(layout_version) is not int or layout_version not in (1, LAYOUT_VERSION):
+    if type(layout_version) is not int or layout_version not in (1, 2, LAYOUT_VERSION):
         raise ValueError('Unsupported release layout version')
     version = release[track]['version']
     parse_version(version)

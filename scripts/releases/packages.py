@@ -102,17 +102,33 @@ def zip_files(path):
         return {name: archive.read(name) for name in names if not name.endswith('/')}
 
 
-def verify_plugin(path, release):
+PLUGIN_GUID = '7c7a2311-48af-55e1-bc29-c41da361c57f'
+PLUGIN_NAME = 'Kausway Remote Access'
+
+
+def verify_plugin(path, release, layout=LAYOUT_VERSION):
     if parse_version(release['suite']['version']).prerelease:
         raise ValueError('Jellyfin plugin is not distributed with suite prereleases')
     numeric = plugin_version(release)
-    folder = f'JellyfinKausway_{numeric}/'
+    if layout not in (1, 2, LAYOUT_VERSION):
+        raise ValueError('Unsupported plugin layout')
+    folder = f'JellyfinKausway_{numeric}/' if layout in (1, 2) else ''
     files = zip_files(path)
     expected = {folder + name for name in ['meta.json', 'Jellyfin.Plugin.Kausway.dll', 'LICENSE-MIT', 'LICENSE-APACHE']}
     if set(files) != expected or not files[folder + 'Jellyfin.Plugin.Kausway.dll']:
         raise ValueError('Incorrect plugin package contents')
-    if json.loads(files[folder + 'meta.json'])['version'] != numeric:
+    meta = json.loads(files[folder + 'meta.json'])
+    if meta['version'] != numeric:
         raise ValueError('Plugin metadata version mismatch')
+    if not folder:
+        if (meta['guid'] != PLUGIN_GUID or meta['name'] != PLUGIN_NAME
+                or meta.get('autoUpdate') is not False
+                or meta['assemblies'] != ['Jellyfin.Plugin.Kausway.dll']
+                or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}', meta['targetAbi'])
+                or not all(isinstance(meta.get(field), str) and meta[field].strip()
+                           for field in ('description', 'overview', 'changelog', 'category', 'owner'))):
+            raise ValueError('Invalid Jellyfin repository metadata')
+    return meta
 
 
 def verify_sdk(directory, release):
@@ -161,7 +177,8 @@ def write_inventory(directory, track, release, commit, sources, android_signing=
     wanted = set(assets(track, release))
     if {path.name for path in directory.iterdir()} != wanted:
         raise ValueError('Unexpected/missing release payloads')
-    info = {'format_version': 1, 'layout_version': LAYOUT_VERSION, 'state': 'candidate', 'track': track, 'version': release[track]['version'],
+    info = {'format_version': 1, 'layout_version': LAYOUT_VERSION if track == 'suite' else 2,
+            'state': 'candidate', 'track': track, 'version': release[track]['version'],
             'source_dirty': any(source.get('source_dirty', True) for source in sources),
             'prerelease': parse_version(release[track]['version']).prerelease is not None, 'commit': commit,
             'sources': sources, 'assets': {name: {'sha256': digest(directory / name), 'size': (directory / name).stat().st_size}
@@ -189,7 +206,7 @@ def verify_inventory(directory, track, release, commit=None, *, allow_legacy=Fal
                               info['android_version_code'] != release['client']['android_version_code']):
         raise ValueError('Android versionCode disagrees with releases.toml')
     layout = info.get('layout_version', 1)
-    if track == 'suite' and layout != LAYOUT_VERSION and not (allow_legacy and layout == 1):
+    if track == 'suite' and layout != LAYOUT_VERSION and not (allow_legacy and layout in (1, 2)):
         raise ValueError('Current release layout required; legacy layout allowed only for selected published suites')
     wanted = set(assets(track, release, layout))
     expected = wanted | {name + '.sha256' for name in wanted} | {'SHA256SUMS', 'RELEASE-MANIFEST.json'}
@@ -234,7 +251,7 @@ def verify_candidate(directory, track, release, commit=None, require_signed=None
                         raise ValueError('Combined/individual binary mismatch')
                     binary_hashes[key] = current
         if track == 'suite' and not info['prerelease']:
-            verify_plugin(directory / f'JellyfinKausway_{plugin_version(release)}.zip', release)
+            verify_plugin(directory / f'JellyfinKausway_{plugin_version(release)}.zip', release, info.get('layout_version', 1))
         if track == 'client':
             apple = apple_sdk.verify_archive(directory / apple_sdk.archive_name(info['version']), release, info['commit'])
             sources = [source for source in info['sources'] if source.get('kind') == 'apple-sdk']
