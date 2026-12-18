@@ -14,7 +14,7 @@ class PublicationWorkflowTests(unittest.TestCase):
         for path in workflows.glob('*.yml'):
             text = path.read_text()
             if path.name != 'publish-release.yml':
-                self.assertNotRegex(text, r'(contents|packages):\s*write', path.name)
+                self.assertNotRegex(text, r'(contents|packages|pages|id-token):\s*write', path.name)
                 self.assertNotIn('docker/login-action', text, path.name)
                 self.assertNotIn('secrets.', text, path.name)
         publisher = (workflows / 'publish-release.yml').read_text()
@@ -29,6 +29,18 @@ class PublicationWorkflowTests(unittest.TestCase):
         client = publisher.split('\n  publish_client:', 1)[1].split('\n  container_build:', 1)[0]
         self.assertNotIn('secrets.', publisher.replace(client, ''))
         self.assertIn('vars.ANDROID_SIGNING_CERT_SHA256', client)
+
+    def test_pages_only_after_successful_stable_suite(self):
+        text = (ROOT / '.github/workflows/publish-release.yml').read_text()
+        pages = text.split('\n  jellyfin_pages:', 1)[1].split('\n  verify_jellyfin_pages:', 1)[0]
+        self.assertIn('needs: [preflight, publish_suite]', pages)
+        self.assertIn("needs.preflight.outputs.jellyfin == 'true'", pages)
+        self.assertIn("needs.publish_suite.result == 'success'", pages)
+        self.assertIn('publish-release.py jellyfin', pages)
+        self.assertIn('uses: actions/deploy-pages@', pages)
+        self.assertIn('--public-sha256', text)
+        self.assertEqual(text.count('pages: write'), 1)
+        self.assertEqual(text.count('id-token: write'), 1)
 
     def test_jobs_use_pinned_checkouts_and_independent_tracks(self):
         text = (ROOT / '.github/workflows/publish-release.yml').read_text()

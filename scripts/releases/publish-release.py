@@ -8,13 +8,14 @@ import shutil
 import subprocess
 import sys
 
+import jellyfin_repository
 from layout import SUITE, assets
 from oci import checksum, docker_archive, ensure_tag, index_bytes, push_image, read_image, verify_config
 from packages import digest, write_inventory
 from publisher import Publisher
 from release_policy import history_version, release_state
 from remote import GitHub, Registry
-from versions import ROOT, parse_version
+from versions import ROOT, parse_version, plugin_distributable
 
 
 def output(name, value):
@@ -176,7 +177,7 @@ def finalize_container(args, publisher, plan):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['preflight', 'binary', 'prepare-container', 'test-image', 'push-image', 'container'])
+    parser.add_argument('operation', choices=['preflight', 'binary', 'jellyfin', 'prepare-container', 'test-image', 'push-image', 'container'])
     parser.add_argument('--plan', type=Path)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--track', choices=['suite', 'client'])
@@ -198,6 +199,7 @@ def main():
         for track in ['suite', 'client', 'container']:
             output(track, str(track in selected).lower())
             output(track + '_version', plan['versions'][track]['version'])
+        output('jellyfin', str('suite' in selected and plugin_distributable(plan['versions'])).lower())
         output('container_state', plan['tracks'].get('container', {}).get('state', 'unselected'))
         output('container_needs_suite', str('suite' in selected and
                plan['versions']['suite']['version'] == plan['versions']['container']['suite_version']).lower())
@@ -208,6 +210,11 @@ def main():
             summary(f'Companion APK Android versionCode: {plan["versions"]["client"]["android_version_code"]}.')
         return
     plan = json.loads(args.plan.read_text())
+    if args.operation == 'jellyfin':
+        checksum = jellyfin_repository.publish(publisher, plan, args.output)
+        output('sha256', checksum)
+        summary(f'Stable Jellyfin manifest SHA-256: `{checksum}`')
+        return
     run = publisher.validate_plan(plan)
     if args.operation == 'binary':
         if args.track not in plan['tracks']:

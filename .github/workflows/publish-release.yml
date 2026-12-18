@@ -36,6 +36,7 @@ jobs:
     outputs:
       plan_artifact: ${{ steps.plan.outputs.artifact }}
       suite: ${{ steps.plan.outputs.suite }}
+      jellyfin: ${{ steps.plan.outputs.jellyfin }}
       client: ${{ steps.plan.outputs.client }}
       container: ${{ steps.plan.outputs.container }}
       container_state: ${{ steps.plan.outputs.container_state }}
@@ -102,6 +103,66 @@ jobs:
         run: |
           python3 scripts/releases/publish-release.py binary --track suite \
             --plan "$RUNNER_TEMP/plan/release-plan.json" --work "$RUNNER_TEMP/publish-suite"
+
+  jellyfin_pages:
+    needs: [preflight, publish_suite]
+    if: github.ref == 'refs/heads/main' && needs.preflight.outputs.jellyfin == 'true' && needs.publish_suite.result == 'success'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      pages: write
+      id-token: write
+    outputs:
+      sha256: ${{ steps.catalog.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.preflight.outputs.plan_artifact }}
+          path: ${{ runner.temp }}/plan
+      - name: Verify published Suite assets and refresh gh-pages
+        id: catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/releases/publish-release.py jellyfin \
+            --plan "$RUNNER_TEMP/plan/release-plan.json" --work "$RUNNER_TEMP/catalog" \
+            --output "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: jellyfin-pages-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/site
+      - uses: actions/deploy-pages@v4
+        id: deploy
+        with:
+          artifact_name: jellyfin-pages-${{ github.run_attempt }}
+
+  verify_jellyfin_pages:
+    needs: jellyfin_pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install through the public manifest in fresh stock Jellyfin
+        env:
+          MANIFEST_SHA256: ${{ needs.jellyfin_pages.outputs.sha256 }}
+        run: |
+          python3 scripts/ci/jellyfin-managed-smoke.py --public-sha256 "$MANIFEST_SHA256" \
+            --work "$RUNNER_TEMP/public-jellyfin"
 
   publish_client:
     needs: preflight
@@ -267,7 +328,7 @@ jobs:
 
   summary:
     if: always()
-    needs: [preflight, publish_suite, publish_client, container_build, publish_container]
+    needs: [preflight, publish_suite, jellyfin_pages, verify_jellyfin_pages, publish_client, container_build, publish_container]
     runs-on: ubuntu-24.04
     steps:
       - name: Report independent track results
