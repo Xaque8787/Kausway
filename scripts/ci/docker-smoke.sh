@@ -46,7 +46,7 @@ plugin_version=$expected_plugin
 test -f "$work/config/plugins/JellyfinKausway_$plugin_version/Jellyfin.Plugin.Kausway.dll"
 test ! -e "$work/config/plugins/JellyfinKausway_0.0.0.0"
 in_container "sha256sum /opt/kausway/plugins/JellyfinKausway_$plugin_version/Jellyfin.Plugin.Kausway.dll | sed 's|/opt/kausway/plugins/|/config/plugins/|' | sha256sum --check"
-python3 -c 'import json,sys; meta=json.load(open(sys.argv[1])); assert meta["version"]==sys.argv[2], meta' \
+python3 -c 'import json,sys; meta=json.load(open(sys.argv[1])); assert meta["version"]==sys.argv[2] and meta["autoUpdate"] is False, meta' \
   "$work/config/plugins/JellyfinKausway_$plugin_version/meta.json" "$expected_plugin"
 for _ in $(seq 1 30); do
   docker logs "$name" 2>&1 | grep -E 'Loaded plugin.*Kausway Remote Access' > /dev/null && break

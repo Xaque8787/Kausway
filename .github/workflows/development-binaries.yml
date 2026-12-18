@@ -3,6 +3,10 @@ name: Development binaries
 # Called automatically by Build Validation on every branch/PR; also manually runnable.
 on:
   workflow_call:
+    inputs:
+      plugin_artifact:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -93,13 +97,24 @@ jobs:
           path: ${{ runner.temp }}/managed-plugin-native-results/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Real Jellyfin managed-host container and persistence acceptance
+      - uses: actions/download-artifact@v4
+        if: matrix.target == 'x86_64-unknown-linux-musl' && inputs.plugin_artifact != ''
+        with:
+          name: ${{ inputs.plugin_artifact }}
+          path: ${{ runner.temp }}/plugin-artifact
+      - name: Real Jellyfin repository install, upgrade, pairing and persistence
         if: matrix.target == 'x86_64-unknown-linux-musl'
+        env:
+          PLUGIN_ARTIFACT: ${{ inputs.plugin_artifact }}
         run: |
-          dotnet publish integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj -c Release --no-restore -o "$RUNNER_TEMP/managed-plugin-publish"
-          sh scripts/packaging/package-plugin.sh "$RUNNER_TEMP/managed-plugin-publish" integrations/jellyfin/meta.json "$RUNNER_TEMP/managed-plugin-layout"
+          if [[ -z "$PLUGIN_ARTIFACT" ]]; then
+            dotnet publish integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj -c Release --no-restore -o "$RUNNER_TEMP/plugin-publish"
+            python3 scripts/packaging/package-plugin-zip.py "$RUNNER_TEMP/plugin-publish" "$RUNNER_TEMP/plugin-artifact"
+          else
+            (cd "$RUNNER_TEMP/plugin-artifact" && sha256sum --check SHA256SUMS)
+          fi
           python3 scripts/ci/jellyfin-managed-smoke.py \
-            --plugin "$RUNNER_TEMP/managed-plugin-layout" \
+            --plugin "$RUNNER_TEMP/plugin-artifact"/JellyfinKausway_*.zip \
             --host "rust/target/${{ matrix.target }}/release/kausway-host" \
             --client "rust/target/${{ matrix.target }}/release/kausway-test-client" \
             --work "$RUNNER_TEMP/managed-jellyfin-acceptance"

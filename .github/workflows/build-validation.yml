@@ -2,7 +2,7 @@ name: Build Validation
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore: [gh-pages]
   pull_request:
   workflow_dispatch:
 
@@ -200,6 +200,8 @@ jobs:
         run: cargo check --workspace
 
   plugin:
+    outputs:
+      artifact: development-jellyfin-plugin-${{ github.sha }}-run${{ github.run_id }}-attempt${{ github.run_attempt }}
     name: Jellyfin plugin (build, test)
     runs-on: ubuntu-24.04
     defaults:
@@ -268,7 +270,10 @@ jobs:
 
   binaries:
     name: Development binaries
+    needs: plugin
     uses: ./.github/workflows/development-binaries.yml
+    with:
+      plugin_artifact: ${{ needs.plugin.outputs.artifact }}
 
   android_sdk:
     name: Android SDK validation

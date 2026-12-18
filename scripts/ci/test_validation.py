@@ -161,7 +161,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_development_entrypoints_have_no_branch_or_publication_gate(self):
         parent = (ROOT / '.github/workflows/build-validation.yml').read_text()
-        self.assertIn('branches: ["**"]', parent)
+        self.assertIn('branches-ignore: [gh-pages]', parent)
         for name in ['development-binaries.yml', 'development-containers.yml', 'android-sdk.yml']:
             text = (ROOT / '.github/workflows' / name).read_text()
             self.assertIn('workflow_call:', text)
