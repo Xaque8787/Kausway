@@ -103,7 +103,7 @@ async function jellyfin() {
 }
 async function jellyfinManaged() {
   const f = fixture();
-  let config = {HostMode: 'external', ManagedHostEnabled: false, ManagedHostVersion: '0.7.0'};
+  let config = {HostMode: 'external', ManagedHostEnabled: false, ManagedHostVersion: '0.6.1'};
   let state = 'external';
   const requests = [];
   f.context.Dashboard.showLoadingMsg = () => {};
@@ -138,10 +138,11 @@ async function jellyfinManaged() {
   f.element('#kauswayHostMode').listeners.change();
   assert.equal(f.element('#kauswayExternalSettings').classList.contains('kausway-hidden'), true);
   f.element('#kauswayManagedEnabled').checked = true;
-  f.element('#kauswayManagedVersion').value = '0.7.0';
+  assert.equal(f.element('#kauswayManagedVersion').value, '0.6.1');
   f.element('#kauswaySettingsForm').listeners.submit({preventDefault() {}}); await flush();
   assert.equal(config.HostMode, 'managed');
   assert.equal(config.ManagedHostEnabled, true);
+  assert.equal(config.ManagedHostVersion, '0.6.1');
   assert.equal(config.ManagedHostExecutable, '');
   assert.match(f.element('#kauswayManagementState').textContent, /running/);
   f.element('#kauswayStopHost').listeners.click(); await flush();

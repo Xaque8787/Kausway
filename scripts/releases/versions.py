@@ -78,7 +78,7 @@ def registration(root=ROOT):
                         'kausway-client': 'client', 'kausway-client-android': 'client'}.items():
         if registry['rust_packages'].get(name) != track:
             raise ValueError(f'Missing or incorrect package registration: {name}')
-    if set(registry['jellyfin']) != {'project', 'metadata'}:
+    if set(registry['jellyfin']) != {'project', 'metadata', 'configuration'}:
         raise ValueError('Invalid Jellyfin registration')
     names, paths = set(), set()
     for sdk in registry['sdk_versions']:
@@ -128,6 +128,11 @@ def replace_one(text, pattern, replacement, label):
 def set_assignment(text, field, value, label):
     return replace_one(text, rf'^{re.escape(field)}\s*=\s*[^\n]+$',
                        lambda _: f'{field} = "{value}"', label)
+
+
+def managed_host_default(text, version):
+    return replace_one(text, r'^(    public string ManagedHostVersion \{ get; set; \} = )"[^"]*";$',
+                       lambda match: f'{match[1]}"{version}";', 'ManagedHostVersion')
 
 
 def planned_updates(root=ROOT, scope='all'):
@@ -204,6 +209,8 @@ def planned_updates(root=ROOT, scope='all'):
                                    lambda _, tag=field: f'<{tag}>{numeric}</{tag}>', field)
             return text
         edit(registry['jellyfin']['project'], update_project)
+        edit(registry['jellyfin']['configuration'],
+             lambda text: managed_host_default(text, release['suite']['version']))
         def update_metadata(text):
             data = json.loads(text)
             if 'version' not in data:

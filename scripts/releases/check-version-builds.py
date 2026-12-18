@@ -15,7 +15,8 @@ def main():
         shutil.copytree(ROOT / 'rust', root / 'rust', ignore=shutil.ignore_patterns('target'))
         shutil.copytree(ROOT / 'scripts/releases', root / 'scripts/releases', ignore=shutil.ignore_patterns('__pycache__'))
         metadata = ['releases.toml', 'apps/android-client/release-version.properties',
-                    'integrations/jellyfin/meta.json', 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']
+                    'integrations/jellyfin/meta.json', 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj',
+                    'integrations/jellyfin/plugin/Configuration/PluginConfiguration.cs']
         metadata += [sdk['path'] for sdk in registration(ROOT)['sdk_versions']]
         for relative in metadata:
             target = root / relative

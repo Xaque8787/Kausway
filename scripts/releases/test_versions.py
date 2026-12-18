@@ -20,7 +20,8 @@ class VersionTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         paths = ['releases.toml', 'scripts/releases/components.toml', 'rust/Cargo.toml', 'rust/Cargo.lock',
                  'apps/android-client/release-version.properties', 'integrations/jellyfin/meta.json',
-                 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj']
+                 'integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj',
+                 'integrations/jellyfin/plugin/Configuration/PluginConfiguration.cs']
         registry = tomllib.loads((ROOT / 'scripts/releases/components.toml').read_text())
         paths += [sdk['path'] for sdk in registry['sdk_versions']]
         paths += [str(path.relative_to(ROOT)) for path in (ROOT / 'rust/crates').glob('*/Cargo.toml')]
@@ -88,6 +89,17 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(versions[name], '0.5.0' if track == 'suite' else release['client']['version'])
         self.assertEqual(load_release(self.root)['container'], release['container'])
         self.assertEqual(json.loads((self.root / 'integrations/jellyfin/meta.json').read_text())['version'], '0.5.0.0')
+        self.assertFalse(planned_updates(self.root))
+
+    def test_managed_host_default_and_drift(self):
+        config = self.root / registration(self.root)['jellyfin']['configuration']
+        self.bump('suite', '0.8.0-rc.2')
+        self.sync()
+        self.assertIn('ManagedHostVersion { get; set; } = "0.8.0-rc.2";', config.read_text())
+        config.write_text(config.read_text().replace('0.8.0-rc.2', '0.7.0'))
+        self.assertEqual(set(planned_updates(self.root)), {config})
+        self.assertEqual(self.cli('--check', '--scope', 'suite').returncode, 1)
+        self.sync()
         self.assertFalse(planned_updates(self.root))
 
     def test_client_bump_does_not_bump_suite_or_plugin(self):

@@ -20,7 +20,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets whether the managed host should run, including after Jellyfin restarts.</summary>
     public bool ManagedHostEnabled { get; set; }
 
-    /// <summary>Gets or sets the explicitly selected published Suite version.</summary>
+    /// <summary>Gets or sets the selected Suite version. Synchronization changes only the default for missing settings.</summary>
     public string ManagedHostVersion { get; set; } = "0.7.0";
 
     /// <summary>Gets or sets an optional absolute path to an administrator-supplied executable.</summary>

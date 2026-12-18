@@ -20,6 +20,7 @@ kausway-admin = "suite"
 kausway-test-client = "client"
 
 [jellyfin]
+configuration = "integrations/jellyfin/plugin/Configuration/PluginConfiguration.cs"
 project = "integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj"
 metadata = "integrations/jellyfin/meta.json"
 

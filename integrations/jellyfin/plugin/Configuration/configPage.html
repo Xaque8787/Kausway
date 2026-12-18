@@ -466,7 +466,7 @@
                         $('#kauswayTokenFile').value = config.TokenFile || '';
                         $('#kauswayHostMode').value = config.HostMode || 'external';
                         $('#kauswayManagedEnabled').checked = !!config.ManagedHostEnabled;
-                        $('#kauswayManagedVersion').value = config.ManagedHostVersion || '0.7.0';
+                        $('#kauswayManagedVersion').value = config.ManagedHostVersion ?? '';
                         $('#kauswayManagedExecutable').value = config.ManagedHostExecutable || '';
                         $('#kauswayManagedOrigin').value = config.ManagedOrigin || '';
                         $('#kauswayManagedRelay').value = config.ManagedRelayUrl || '';
