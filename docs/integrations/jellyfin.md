@@ -1,20 +1,57 @@
 # Jellyfin integration
 
-The plugin and host support [short-code invitations](../operations/short-code-pairing.md).
-The managed-host milestone adds [opt-in plugin supervision](jellyfin-managed-host.md);
-existing deployments retain external-host mode.
+## Install from the stable repository
 
-Kausway can expose Jellyfin through a standalone host, the standard suite sidecar,
-or the combined source-built deployment below. The standard published Kausway
-image contains manager/host/admin only; it does not contain Jellyfin or this plugin.
+Use the Jellyfin catalog for normal installations. The repository becomes available
+after the first stable Suite with a repository-compatible package has been published
+and [Pages deployment](../development/publishing.md#jellyfin-repository-publication) succeeds.
 
-## Published standalone plugin
+1. Sign in as a Jellyfin administrator. Open **Dashboard → Plugins → Repositories**.
+2. Add a repository named **Kausway** with this manifest URL and save it.
 
-Download `JellyfinKausway_<plugin-version>.zip` and its checksum from the
-[latest stable suite release](https://github.com/Xaque8787/Kausway/releases/latest).
-Extract its versioned directory into Jellyfin's plugins directory and restart
-Jellyfin. Use a Jellyfin server compatible with the plugin's `targetAbi` metadata.
-Suite prereleases intentionally omit the plugin; stable suite releases include it.
+   ```text
+   https://xaque8787.github.io/Kausway/jellyfin/manifest.json
+   ```
+
+3. Open **Catalog**, select **Kausway Remote Access**, install a compatible
+   version and restart Jellyfin. Open the plugin's settings in **My Plugins**.
+4. Choose how to run the host. The default is **External host**. To have Jellyfin
+   run the host, follow [managed setup](jellyfin-managed-host.md). Once it is
+   running, [pair a client](../getting-started/local-testing.md).
+
+The current test target is Jellyfin **12.4.0** (.NET 10). Jellyfin selects the
+newest plugin whose `targetAbi` is at most the server version. The current package
+requires `12.4.0.0`. This minimum is a selection rule, not a guarantee for future
+server releases. The catalog retains older compatible packages as requirements change.
+
+The URL stays the same across stable Suite releases. Use Jellyfin's update controls
+and restart after installing an update. Packages default to automatic updates off.
+Plugin upgrades preserve the saved host selection. Change **Host Suite version**
+explicitly to upgrade a managed host. Update an external host through its owner.
+
+## Test a development artifact or install a ZIP manually
+
+Use a separate test instance for `work` artifacts. Development and stable builds
+can share the same four-part version. Do not install both copies in one server.
+
+1. Download `development-jellyfin-plugin-…` from a successful **Build Validation**
+   run and unpack the outer Actions archive. For a stable manual install use
+   `JellyfinKausway_<version>.zip` and its adjacent `.sha256` from the
+   [Suite release](https://github.com/Xaque8787/Kausway/releases/latest).
+2. Check the inner ZIP against `SHA256SUMS` (development) or the adjacent
+   checksum (stable). On Linux run `sha256sum --check SHA256SUMS` from the
+   unpacked artifact directory.
+3. Stop Jellyfin. For a flat ZIP create a directory such as
+   `plugins/Kausway Remote Access_<version>/` under the server data directory.
+   Extract the DLL, `meta.json` and both licenses directly there. Older Suite
+   ZIPs through 0.7.0 already contain a versioned directory. Extract those into
+   `plugins/` directly. Keep only one manually installed copy and preserve the
+   plugin configuration and host data.
+4. Restart Jellyfin and open the plugin settings. During the interval between a
+   Suite bump and publication, select an already published compatible host or
+   supply a local executable. A saved selection remains pinned after publication.
+
+## Host ownership
 
 In **External host** mode, the plugin is a dashboard adapter for a separately running
 `kausway-host`. In **Managed by this plugin** mode, it installs and supervises a native
@@ -27,7 +64,15 @@ loopback interface, so installing this ZIP into a different container does not
 make that private API reachable automatically. Use the sidecar's admin UI, or an
 integration with a deliberately arranged private shared network namespace.
 
-## Combined Jellyfin + host + plugin image
+## Optional combined Jellyfin + host + plugin image
+
+Use this deployment for demonstrations and external-mode testing. Use its bundled
+plugin in external mode and obtain plugin updates by rebuilding the image. Leave
+Jellyfin updates for this plugin disabled. Installing another copy from the
+repository would give both the image and Jellyfin control of the installation.
+Keep both **/config** (Jellyfin and plugin configuration) and **/kausway-data**
+(host configuration, identity and paired devices) when replacing containers.
+The standard published Suite image contains manager, host and admin only.
 
 This is built from the repository's source, not published as the standard GHCR
 suite image. Clone the repository to use its Dockerfile/Compose deployment.
@@ -87,6 +132,19 @@ The pinned Jellyfin server and its plugin SDK/ABI are updated together; `--pull`
 does not move the image to a different Jellyfin version.
 
 To pair a device, use the [client walkthrough](../getting-started/local-testing.md) or the [Android terminal guide](../android/storage.md#termux-client-test).
+
+## Troubleshooting
+
+- **Plugin missing from Catalog**. Check that the server can fetch the manifest
+  URL and reach GitHub release downloads. Confirm that a listed ABI fits the
+  server. A prerelease Suite never adds a repository version.
+- **Checksum or extraction error**. Retry with the original ZIP, check free space
+  and permissions, then inspect the Jellyfin log. Never bypass a checksum failure.
+- **Missing settings page**. Restart Jellyfin. Check for duplicate or nested
+  plugin folders, and look for the loaded Kausway plugin in the server log.
+- **Host unavailable**. Confirm the selected mode. For an external host check the
+  private control address and token file. For a managed host check the selected
+  release, platform, executable permissions and [lifecycle diagnostics](jellyfin-managed-host.md#lifecycle-and-failures).
 
 ## Client access
 

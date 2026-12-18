@@ -1,6 +1,7 @@
 # Branch-independent CI and development artifacts
 
-Push to any branch or open/update a pull request. **Build Validation** runs the
+Push to any source branch or open/update a pull request. Pushes to the generated
+`gh-pages` branch are excluded. **Build Validation** runs the
 required tests and development builds, including on main. A branch need not be
 named `work`. GitHub normally validates the final commit of a push, not every
 intermediate commit pushed together.
@@ -20,7 +21,12 @@ never qualifies a commit for publication.
 - Jellyfin plugin build/tests and development packaging.
 - Combined Jellyfin image build/smoke test.
 - Linux AMD64/ARM64 and Android ARM64/ARMv7 binaries, plus native macOS ARM64/Intel and Windows x64 host builds, extracted-package acceptance and checksums.
-- Managed Jellyfin plugin acceptance on all five native host targets and real Jellyfin container recreation using its normal config volume.
+- Managed Jellyfin acceptance on all five native host targets. The Linux x64 job
+  consumes the same ZIP uploaded by the plugin job. A local HTTP catalog exercises
+  checksum rejection, incompatible ABI filtering, fresh installation, dashboard
+  access, pairing, an upgrade across assembly versions and reconnection after
+  recreating Jellyfin with its existing `/config` volume. Standalone runs of
+  Development binaries build the ZIP locally using the same packager.
 - Android SDK, independent consumer and real-host emulator checks.
 - Apple SDK device/simulator/macOS libraries, Swift consumers and real-host simulator checks.
 - AMD64/ARM64 suite containers and Alpine/Ubuntu embedding tests.

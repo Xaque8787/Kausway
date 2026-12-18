@@ -1,28 +1,20 @@
 # Jellyfin plugin-managed host
 
-This milestone adds an opt-in **Managed by this plugin** mode to the existing
-Kausway Remote Access plugin. Existing configurations default to **External host**.
-The plugin GUID and its Suite release association remain unchanged. The plugin
-catalog/repository distribution mechanism is separate future work.
-
-The existing `deploy/jellyfin/Dockerfile`, entrypoint and Compose deployment remain
-unchanged. They launch their own host and must retain external mode. Managed mode
-rejects `JELLYFIN_KAUSWAY_CONTROL_*` environment overrides rather than starting a
-competing supervisor. Transferring that image to plugin ownership is a later change.
-The standard published Kausway container still contains manager/host/admin, not Jellyfin.
+[Install the plugin](jellyfin.md) and restart Jellyfin. Installation leaves the
+plugin in **External host** mode by default. Managed mode is opt-in. Keep the
+combined demonstration image in external mode because its entrypoint already
+supervises a host.
 
 ## Install and enable
-
-Until this change is published, download the development plugin artifact from a
-successful Build Validation run. Extract the versioned plugin directory into
-Jellyfin's plugins directory and restart Jellyfin. Use the Jellyfin/.NET ABI pinned
-by `integrations/jellyfin/plugin/Jellyfin.Plugin.Kausway.csproj` and plugin metadata.
 
 In Dashboard → Plugins → Kausway Remote Access:
 
 1. Select **Managed by this plugin** under Host settings.
-2. Select a published, compatible **Host Suite version**. The initial default is
-   `0.7.0`; installation does not silently follow latest or update the host in background.
+2. Select a published, compatible **Host Suite version**. The initial default
+   follows the Suite used to build the plugin. A saved selection survives upgrades,
+   including a selection equal to an earlier default. Development builds may
+   precede publication of their matching host. Select an available version in
+   that interval. The plugin never silently follows latest.
 3. Leave the origin override empty for Jellyfin's internal loopback HTTP listener.
    Custom internal HTTP ports are discovered from Jellyfin's network configuration.
 4. Enable **Start automatically and keep the managed host running**, then save.
@@ -148,8 +140,11 @@ uses a local HTTP download fixture containing the real compiled host, then verif
 pairing, range forwarding, explicit restart, crash recovery, a rejected update that
 retains the working host, and a new supervisor lifetime retaining client credentials.
 
-Linux x64 CI also starts the pinned **stock Jellyfin image**, loads the packaged
-plugin, enables managed mode via the administrator API and pairs a real client. It
+Linux x64 CI starts the pinned **stock Jellyfin image** and a temporary HTTP
+repository. It exercises checksum rejection, ABI selection, plugin installation,
+the configuration page and an upgrade from a separately compiled earlier assembly
+to the actual distribution ZIP. It enables managed mode via the administrator API
+and pairs a real client before the upgrade. It
 recreates the Jellyfin container with only the same `/config` persistence, confirms
 identity and client credentials, and exercises dashboard lifecycle endpoints while
 Jellyfin remains usable. A supplied executable fixture under `/config` keeps this

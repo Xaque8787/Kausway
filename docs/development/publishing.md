@@ -1,9 +1,53 @@
 # Manual release publication
 
-Pushes to every branch, including main, run **Build Validation** and create testable
+Pushes to source branches, including main, run **Build Validation** and create testable
 artifacts. They do not publish releases. Pushing a Git tag does not publish either.
 Only **Publish release**, manually dispatched on `main`, publishes selected tracks.
 Existing `v0.4.0` releases and their tags/assets are preserved.
+
+## Jellyfin repository publication
+
+**One-time setup.** Before the first stable Suite using layout 3, open **Settings →
+Pages → Build and deployment** and set **Source** to **GitHub Actions**. Restrict
+the `github-pages` environment to deployments from `main`. Allow the publisher's
+job-scoped token to write repository contents, deploy Pages and obtain an OIDC
+token. Ensure branch rules permit the workflow to create and fast-forward
+`gh-pages`. This workflow owns the entire project Pages site. Leave the generated
+branch separate from `main` and `work`. It needs no manual creation or merges.
+
+Test the development artifact on `work`, then follow the normal Suite bump,
+synchronization, validation, merge and manual publication steps below. Update
+the plugin changelog in `integrations/jellyfin/meta.json` during release preparation.
+Only a successful stable Suite job enables Pages publication. Client, Container,
+prereleases and development builds cannot update the catalog by themselves.
+
+The publisher rechecks the approved validation and release plan, verifies the
+published Suite and reads earlier stable releases. For each repository-compatible
+release it checks the tag, build provenance, metadata, asset size and SHA-256.
+It derives Jellyfin's required MD5 from the same ZIP and uses the versioned GitHub
+release download URL. It preserves earlier entries and rejects conflicts or missing
+history. The catalog uses each version's ABI and changelog, the release publication
+time, and the newest package description.
+
+The workflow creates an orphan `gh-pages` history containing only
+`jellyfin/manifest.json`. It advances the branch without force, uploads the
+verified site and deploys it directly through Pages. The final read-only job
+checks the public manifest digest, installs the dispatched plugin version in a
+fresh Jellyfin container from the URL below and verifies the dashboard after restart.
+
+```text
+https://xaque8787.github.io/Kausway/jellyfin/manifest.json
+```
+
+If the Pages job fails, the published Suite remains available. Fix the Pages
+configuration or transient error and use **Re-run failed jobs** while the validation
+evidence remains available. A retry rebuilds the catalog including any newer
+releases, skips a redundant branch commit and still deploys. A failed public
+check can be retried separately while the deployed manifest is unchanged.
+If a newer publication has superseded it, use the latest successful deployment
+for acceptance. A hash conflict or unexpected branch contents requires inspection.
+Never replace published ZIPs, force-push generated history or bypass validation.
+GitHub-enforced release immutability is optional and independent of this setup.
 
 ## Prepare on a development branch
 
@@ -42,7 +86,7 @@ commit or branch. They are removed from the current workflow model.
 Read the selected versions from `releases.toml`; version declarations alone publish
 nothing. Existing releases, including legacy `v0.4.0` suite/client history, cannot
 be reused as new releases. Container publication needs a published suite matching
-`container.suite_version` in the current archive layout. Select suite and container
+`container.suite_version` in a supported published layout. Select suite and container
 together if that suite is not yet published, or publish the suite first. A
 container-only release can reuse an already published suite. Legacy combined
 archives are not substituted.

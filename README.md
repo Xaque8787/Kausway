@@ -76,6 +76,8 @@ storage selection, create an invitation:
 Copy the complete invitation link to your client. The standalone host does not
 start the manager or admin UI. See [host operations](docs/getting-started/host.md)
 for storage, configuration and an optional independently running admin.
+For Jellyfin, [install Kausway Remote Access from the stable catalog](docs/integrations/jellyfin.md#install-from-the-stable-repository)
+or use a development artifact before the first catalog publication.
 The [managed Jellyfin plugin](docs/integrations/jellyfin-managed-host.md) can also
 install and supervise a host inside Jellyfin’s persistent configuration storage.
 

@@ -38,12 +38,16 @@ hashes and PE architecture/system DLL imports. Windows builds use a static MSVC 
 third-party runtime DLL dependencies are rejected. No native manager/admin or new
 release track is introduced. See [native hosts](../operations/native-hosts.md).
 
-New release manifests record `layout_version: 2`. Suite candidate assembly/publication
-requires this complete inventory. Client/Container inventories are unchanged; their
-existing manifests remain valid without this field. Only explicitly selected, already-published Suite
-releases used for Container staging may retain the original layout (missing
-`layout_version`, interpreted as 1); their original Linux/Android inventory is still
-verified in full. A new candidate cannot drop desktop hosts and downgrade its layout.
+New Suite manifests use `layout_version: 3`. The plugin ZIP contains
+`Jellyfin.Plugin.Kausway.dll`, `meta.json`, `LICENSE-MIT` and `LICENSE-APACHE`
+at its root. Jellyfin creates the versioned installation directory. The combined
+Docker build keeps its own versioned directory for the entrypoint copy.
+
+Container staging accepts previously published layout 1 (also the default for a
+missing layout field) with Linux/Android archives and layout 2 with additional
+desktop hosts. Both require the original nested plugin ZIP for stable releases.
+Neither is indexed in the Jellyfin catalog. New Suite candidates must use layout
+3. Client and Container inventory formats remain unchanged.
 
 ## Candidate assembly
 

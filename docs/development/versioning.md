@@ -87,7 +87,11 @@ Build metadata (`+...`) is deliberately excluded; commit/build identity belongs
 in artifact manifests instead.
 
 Jellyfin assembly/file/plugin versions use the suite's numeric core plus `.0`.
-The project's `Version` retains the full suite SemVer for informational metadata.
+The project's `Version` and the compiled `ManagedHostVersion` default use the full
+Suite SemVer. Synchronization and the Suite drift check cover both. The dashboard
+reads the version from the plugin. Saved selections survive changes to the
+default. Before the bumped Suite is published, test with an existing published
+host or an explicit local executable.
 Synchronization rejects suite components exceeding the assembly range `0..65534`.
 Both `0.5.0-rc.1` and `0.5.0` therefore build plugin `0.5.0.0`. Under the current
 release system plugin builds/tests still run for prereleases, but the plugin is
