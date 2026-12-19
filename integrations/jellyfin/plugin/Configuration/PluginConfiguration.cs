@@ -21,7 +21,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool ManagedHostEnabled { get; set; }
 
     /// <summary>Gets or sets the selected Suite version. Synchronization changes only the default for missing settings.</summary>
-    public string ManagedHostVersion { get; set; } = "0.7.0";
+    public string ManagedHostVersion { get; set; } = "0.8.0";
 
     /// <summary>Gets or sets an optional absolute path to an administrator-supplied executable.</summary>
     public string ManagedHostExecutable { get; set; } = string.Empty;

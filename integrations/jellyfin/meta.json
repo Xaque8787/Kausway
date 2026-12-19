@@ -7,7 +7,7 @@
   "overview": "Private remote access over Iroh",
   "owner": "kausway",
   "targetAbi": "12.4.0.0",
-  "version": "0.7.0.0",
+  "version": "0.8.0.0",
   "status": "Active",
   "autoUpdate": false,
   "assemblies": [
