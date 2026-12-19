@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "7c7a2311-48af-55e1-bc29-c41da361c57f",
+    "name": "Kausway Remote Access",
+    "description": "Manage private remote access using a plugin-managed or external Kausway host. Pair devices, manage invitations and sessions, and configure transport policy.",
+    "overview": "Private remote access over Iroh",
+    "owner": "kausway",
+    "category": "Network",
+    "versions": [
+      {
+        "version": "0.8.0.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "Install through a Jellyfin repository. Choose an external host or let the plugin install and supervise a pinned Suite host. Existing host selections and pairings are retained.",
+        "timestamp": "2026-12-19T21:13:15Z",
+        "sourceUrl": "https://github.com/Xaque8787/Kausway/releases/download/suite-v0.8.0/JellyfinKausway_0.8.0.0.zip",
+        "checksum": "2c7c6a3af11183705a3e46bc414c40f2"
+      }
+    ]
+  }
+]
